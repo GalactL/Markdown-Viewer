@@ -3,7 +3,11 @@ import {
   DEFAULT_SETTINGS,
   FONT_FAMILY_STACKS,
   SETTINGS_STORAGE_KEY,
+  ZOOM_MAX,
+  ZOOM_MIN,
+  ZOOM_STEP,
   applySettingsToDocument,
+  clampZoom,
   loadSettings,
   normalizeSettings,
   saveSettings,
@@ -36,7 +40,7 @@ describe("settings state & persistence", () => {
 
     expect(normalized.fontSize).toBe(24);
     expect(normalized.lineHeight).toBe(1.2);
-    expect(normalized.zoom).toBe(150);
+    expect(normalized.zoom).toBe(200);
     expect(normalized.theme).toBe("system");
     expect(normalized.fontFamily).toBe("sans");
     expect(normalized.maxWidth).toBe("900px");
@@ -48,11 +52,11 @@ describe("settings state & persistence", () => {
     const lower = normalizeSettings({
       fontSize: 4,
       lineHeight: 3.5,
-      zoom: 20,
+      zoom: 30,
     });
     expect(lower.fontSize).toBe(12);
     expect(lower.lineHeight).toBe(2.2);
-    expect(lower.zoom).toBe(75);
+    expect(lower.zoom).toBe(50);
 
     const nonFinite = normalizeSettings({
       fontSize: Number.NaN,
@@ -62,6 +66,19 @@ describe("settings state & persistence", () => {
     expect(nonFinite.fontSize).toBe(DEFAULT_SETTINGS.fontSize);
     expect(nonFinite.lineHeight).toBe(DEFAULT_SETTINGS.lineHeight);
     expect(nonFinite.zoom).toBe(DEFAULT_SETTINGS.zoom);
+  });
+
+  it("clamps zoom values with clampZoom to 50..200", () => {
+    expect(ZOOM_MIN).toBe(50);
+    expect(ZOOM_MAX).toBe(200);
+    expect(ZOOM_STEP).toBe(10);
+    expect(clampZoom(30)).toBe(50);
+    expect(clampZoom(50)).toBe(50);
+    expect(clampZoom(125)).toBe(125);
+    expect(clampZoom(200)).toBe(200);
+    expect(clampZoom(250)).toBe(200);
+    expect(clampZoom(Number.NaN)).toBe(DEFAULT_SETTINGS.zoom);
+    expect(clampZoom(Number.POSITIVE_INFINITY)).toBe(DEFAULT_SETTINGS.zoom);
   });
 
   it("round-trips settings through saveSettings and loadSettings", () => {

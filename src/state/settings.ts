@@ -23,6 +23,10 @@ export interface AppSettings {
 
 export const SETTINGS_STORAGE_KEY = "md-viewer:settings";
 
+export const ZOOM_MIN = 50;
+export const ZOOM_MAX = 200;
+export const ZOOM_STEP = 10;
+
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: "system",
   fontFamily: "sans",
@@ -77,6 +81,10 @@ function clampNumber(
   return value;
 }
 
+export function clampZoom(value: number): number {
+  return clampNumber(value, ZOOM_MIN, ZOOM_MAX, DEFAULT_SETTINGS.zoom);
+}
+
 function normalizeBoolean(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
@@ -129,7 +137,7 @@ export function normalizeSettings(
       DEFAULT_SETTINGS.lineHeight,
     ),
     maxWidth,
-    zoom: clampNumber(input.zoom, 75, 150, DEFAULT_SETTINGS.zoom),
+    zoom: clampNumber(input.zoom, ZOOM_MIN, ZOOM_MAX, DEFAULT_SETTINGS.zoom),
     liveReload: normalizeBoolean(input.liveReload, DEFAULT_SETTINGS.liveReload),
     defaultMode,
     restoreTabs: normalizeBoolean(

@@ -41,7 +41,9 @@ import { buildStandaloneHtml } from "./export/htmlExport.ts";
 import { resolveExternalChange } from "./state/liveReload.ts";
 import {
   DEFAULT_SETTINGS,
+  ZOOM_STEP,
   applySettingsToDocument,
+  clampZoom,
   loadSettings,
   saveSettings,
   type AppSettings,
@@ -299,7 +301,6 @@ export function App({
   // Apply settings (typography, layout, zoom) and persist to localStorage
   useEffect(() => {
     applySettingsToDocument(settings);
-    document.documentElement.style.fontSize = `${settings.zoom}%`;
     document.documentElement.style.setProperty(
       "--app-zoom",
       String(settings.zoom / 100),
@@ -788,6 +789,13 @@ export function App({
     }));
   }, []);
 
+  const handleChangeZoom = useCallback((nextZoom: number) => {
+    setSettings((prev) => ({
+      ...prev,
+      zoom: clampZoom(nextZoom),
+    }));
+  }, []);
+
   const handleOpenSearch = useCallback(() => {
     if (!activeTab) {
       return;
@@ -991,25 +999,25 @@ export function App({
         return;
       }
 
-      if (key === "=" || key === "+") {
+      if (key === "=" || key === "+" || event.code === "NumpadAdd") {
         event.preventDefault();
         setSettings((prev) => ({
           ...prev,
-          zoom: Math.min(150, Math.max(75, prev.zoom + 10)),
+          zoom: clampZoom(prev.zoom + ZOOM_STEP),
         }));
         return;
       }
 
-      if (key === "-" || key === "_") {
+      if (key === "-" || key === "_" || event.code === "NumpadSubtract") {
         event.preventDefault();
         setSettings((prev) => ({
           ...prev,
-          zoom: Math.min(150, Math.max(75, prev.zoom - 10)),
+          zoom: clampZoom(prev.zoom - ZOOM_STEP),
         }));
         return;
       }
 
-      if (key === "0") {
+      if (key === "0" || event.code === "Numpad0") {
         event.preventDefault();
         setSettings((prev) => ({
           ...prev,
@@ -1057,6 +1065,36 @@ export function App({
     handleSettingsClick,
     toggleMode,
   ]);
+
+  // Ctrl/Cmd + Mouse Wheel zoom scoped to the document stage
+  useEffect(() => {
+    const handleWheel = (event: WheelEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) {
+        return;
+      }
+      if (
+        !(event.target instanceof Element) ||
+        !event.target.closest(".document-stage")
+      ) {
+        return;
+      }
+      event.preventDefault();
+      if (event.deltaY < 0) {
+        setSettings((prev) => ({
+          ...prev,
+          zoom: clampZoom(prev.zoom + ZOOM_STEP),
+        }));
+      } else if (event.deltaY > 0) {
+        setSettings((prev) => ({
+          ...prev,
+          zoom: clampZoom(prev.zoom - ZOOM_STEP),
+        }));
+      }
+    };
+
+    window.addEventListener("wheel", handleWheel, { passive: false });
+    return () => window.removeEventListener("wheel", handleWheel);
+  }, []);
 
   // HTML5 Drag & Drop fallback handlers
   const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
@@ -1173,6 +1211,8 @@ export function App({
         isOutlineOpen={isOutlineOpen && activeTab !== null}
         isSearchOpen={isSearchOpen && activeTab !== null}
         themePreference={themePreference}
+        zoom={settings.zoom}
+        onChangeZoom={handleChangeZoom}
         onOpenFile={() => void handleOpenFilePicker()}
         onSaveFile={() => void handleSaveTab(activeTab)}
         onToggleMode={() => {
