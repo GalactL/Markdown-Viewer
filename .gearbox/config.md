@@ -3,7 +3,7 @@ specs_dir: docs/engineering/specs
 plans_dir: docs/engineering/plans
 solutions_dir: docs/solutions
 tracker: github
-base_branch: main
+base_branch: master
 max_parallel_workers: 3
 max_cycles: 3
 learning_policy: conditional
