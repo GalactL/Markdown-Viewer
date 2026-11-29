@@ -11,6 +11,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import {
   Clock,
@@ -31,8 +32,10 @@ import "./styles/print.css";
 
 import themesCssRaw from "./styles/themes.css?raw";
 import markdownCssRaw from "./styles/markdown.css?raw";
+import katexCssRaw from "katex/dist/katex.min.css?raw";
 
 import type { HeadingItem } from "./markdown/headings.ts";
+import { renderMermaidDiagrams } from "./markdown/mermaid.ts";
 import { renderMarkdown } from "./markdown/renderer.ts";
 import { buildStandaloneHtml } from "./export/htmlExport.ts";
 import { resolveExternalChange } from "./state/liveReload.ts";
@@ -261,6 +264,7 @@ export function App({
 
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
+  const [isPendingExit, setIsPendingExit] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -588,6 +592,55 @@ export function App({
     };
   }, [openMarkdownPath]);
 
+  // Guard window close in Tauri when any tab has unsaved changes
+  useEffect(() => {
+    if (!isTauriRuntime()) {
+      return;
+    }
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+
+    void getCurrentWindow()
+      .onCloseRequested((event) => {
+        if (cancelled) {
+          return;
+        }
+        if (tabsRef.current.some((tab) => tab.isDirty)) {
+          event.preventDefault();
+          setIsPendingExit(true);
+        }
+      })
+      .then((fn) => {
+        if (cancelled) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {
+        // Ignore if close listener is unavailable
+      });
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
+  // Warn before unloading in browser/webview when any tab has unsaved changes
+  const hasDirtyTabs = tabs.some((tab) => tab.isDirty);
+  useEffect(() => {
+    if (!hasDirtyTabs) {
+      return;
+    }
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasDirtyTabs]);
+
   // Open file picker (Tauri dialog or browser <input type="file"> fallback)
   const handleOpenFilePicker = useCallback(async () => {
     if (isTauriRuntime()) {
@@ -641,9 +694,9 @@ export function App({
     [openFile],
   );
 
-  // Save active tab (or specific tab)
+  // Save active tab (or specific tab), optionally prompting for a new path (Save As)
   const handleSaveTab = useCallback(
-    async (tab: TabItem | null): Promise<boolean> => {
+    async (tab: TabItem | null, forceSaveAs = false): Promise<boolean> => {
       if (!tab) {
         return false;
       }
@@ -657,9 +710,9 @@ export function App({
 
       try {
         let targetPath = tab.path;
-        if (!targetPath) {
+        if (!targetPath || forceSaveAs) {
           const chosen = await saveDialog({
-            defaultPath: tab.name,
+            defaultPath: tab.path ?? tab.name,
             filters: [{ name: "Markdown", extensions: ["md", "markdown"] }],
           });
           if (!chosen) {
@@ -690,6 +743,26 @@ export function App({
     },
     [markSaved, clearPendingDiskChange],
   );
+
+  // Debounced auto-save when enabled for dirty tabs that already have a file path
+  useEffect(() => {
+    if (!settings.autoSave || !activeTab?.isDirty || !activeTab.path) {
+      return;
+    }
+    const tabToSave = activeTab;
+    const timer = window.setTimeout(() => {
+      void handleSaveTab(tabToSave);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [
+    settings.autoSave,
+    activeTab,
+    activeTab?.id,
+    activeTab?.content,
+    activeTab?.isDirty,
+    activeTab?.path,
+    handleSaveTab,
+  ]);
 
   const handleRequestCloseTab = useCallback(
     (id: string) => {
@@ -788,13 +861,58 @@ export function App({
       const rendered = await renderMarkdown(activeTab.content, {
         baseDir: activeTab.dir,
       });
+
+      let bodyHtml = rendered.html;
+      if (rendered.hasMermaid && typeof document !== "undefined") {
+        const tempContainer = document.createElement("div");
+        tempContainer.innerHTML = rendered.html;
+
+        const targetMermaids = Array.from(
+          tempContainer.querySelectorAll<HTMLElement>(".mermaid"),
+        );
+        const liveMermaids = Array.from(
+          document.querySelectorAll<HTMLElement>(".reader-article .mermaid"),
+        );
+
+        let copiedFromLive =
+          targetMermaids.length > 0 &&
+          liveMermaids.length === targetMermaids.length;
+
+        if (copiedFromLive) {
+          for (let i = 0; i < targetMermaids.length; i += 1) {
+            const liveSvg = liveMermaids[i].querySelector("svg");
+            if (!liveSvg) {
+              copiedFromLive = false;
+              break;
+            }
+            targetMermaids[i].innerHTML = liveSvg.outerHTML;
+          }
+        }
+
+        if (!copiedFromLive) {
+          tempContainer.innerHTML = rendered.html;
+          tempContainer.style.position = "fixed";
+          tempContainer.style.left = "-99999px";
+          tempContainer.style.top = "0";
+          tempContainer.style.visibility = "hidden";
+          document.body.appendChild(tempContainer);
+          try {
+            await renderMermaidDiagrams(tempContainer, resolvedTheme);
+          } finally {
+            tempContainer.remove();
+          }
+        }
+
+        bodyHtml = tempContainer.innerHTML;
+      }
+
       const baseName = stripMarkdownExtension(activeTab.name);
       const html = buildStandaloneHtml({
         title: baseName,
-        bodyHtml: rendered.html,
+        bodyHtml,
         theme: resolvedTheme,
         themeCss: themesCssRaw,
-        markdownCss: markdownCssRaw,
+        markdownCss: [markdownCssRaw, katexCssRaw].join("\n"),
       });
 
       if (isTauriRuntime()) {
@@ -863,9 +981,40 @@ export function App({
 
       if (key === "s") {
         event.preventDefault();
-        if (activeTab?.isDirty) {
+        if (event.shiftKey) {
+          if (activeTab) {
+            void handleSaveTab(activeTab, true);
+          }
+        } else if (activeTab?.isDirty) {
           void handleSaveTab(activeTab);
         }
+        return;
+      }
+
+      if (key === "=" || key === "+") {
+        event.preventDefault();
+        setSettings((prev) => ({
+          ...prev,
+          zoom: Math.min(150, Math.max(75, prev.zoom + 10)),
+        }));
+        return;
+      }
+
+      if (key === "-" || key === "_") {
+        event.preventDefault();
+        setSettings((prev) => ({
+          ...prev,
+          zoom: Math.min(150, Math.max(75, prev.zoom - 10)),
+        }));
+        return;
+      }
+
+      if (key === "0") {
+        event.preventDefault();
+        setSettings((prev) => ({
+          ...prev,
+          zoom: 100,
+        }));
         return;
       }
 
@@ -986,6 +1135,7 @@ export function App({
     <ReaderView
       tab={activeTab}
       resolvedTheme={resolvedTheme}
+      openExternalLinks={settings.openExternalLinks}
       searchQuery={isSearchOpen ? searchQuery : ""}
       activeMatchIndex={activeMatchIndex}
       scrollToHeadingRequest={scrollToHeadingRequest}
@@ -1240,6 +1390,48 @@ export function App({
         onClose={() => setIsSettingsOpen(false)}
         onReset={() => setSettings({ ...DEFAULT_SETTINGS })}
       />
+
+      {isPendingExit && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unsaved-exit-dialog-title"
+        >
+          <div className="modal-card">
+            <h2 id="unsaved-exit-dialog-title" className="modal-title">
+              Unsaved changes
+            </h2>
+            <p className="modal-body">
+              You have unsaved changes in{" "}
+              {tabs.filter((tab) => tab.isDirty).length}{" "}
+              {tabs.filter((tab) => tab.isDirty).length === 1 ? "tab" : "tabs"}.
+              Do you want to discard all changes and exit?
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setIsPendingExit(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={() => {
+                  setIsPendingExit(false);
+                  if (isTauriRuntime()) {
+                    void getCurrentWindow().destroy();
+                  }
+                }}
+              >
+                Discard All &amp; Exit
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {pendingCloseTab && (
         <div

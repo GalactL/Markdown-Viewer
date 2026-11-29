@@ -8,6 +8,7 @@ import type { TabItem } from "../state/tabs.ts";
 export interface ReaderViewProps {
   tab: TabItem;
   resolvedTheme: "light" | "dark";
+  openExternalLinks?: boolean;
   searchQuery?: string;
   activeMatchIndex?: number;
   scrollToHeadingRequest?: { id: string; nonce: number } | null;
@@ -134,6 +135,7 @@ function applySearchHighlights(
 export function ReaderView({
   tab,
   resolvedTheme,
+  openExternalLinks = true,
   searchQuery = "",
   activeMatchIndex = 0,
   scrollToHeadingRequest,
@@ -306,6 +308,10 @@ export function ReaderView({
     }
 
     if (!ALLOWED_EXTERNAL_SCHEMES.has(parsed.protocol)) {
+      return;
+    }
+
+    if (!openExternalLinks) {
       return;
     }
 

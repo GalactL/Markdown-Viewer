@@ -166,4 +166,26 @@ describe("markdown renderer pipeline", () => {
     expect(result.html).toContain('src="https://example.com/photo.png"');
     expect(result.html).not.toContain("secret.png");
   });
+
+  it("blocks percent-encoded traversal, UNC paths, and protocol-relative URLs from local image resolution", async () => {
+    const resolveLocalImage = vi.fn(
+      (src: string, baseDir?: string) => `asset://localhost/${baseDir}/${src}`,
+    );
+
+    const md = [
+      "![](%2e%2e/%2e%2e/etc/passwd)",
+      "![](\\\\\\\\server\\\\share\\\\a.png)",
+      "![](//evil.com/a.png)",
+    ].join("\n\n");
+
+    const result = await renderMarkdown(md, {
+      baseDir: "docs",
+      resolveLocalImage,
+    });
+
+    expect(resolveLocalImage).not.toHaveBeenCalled();
+    expect(result.html).not.toContain("asset:");
+    expect(result.html).not.toContain("etc/passwd");
+    expect(result.html).not.toContain("server");
+  });
 });

@@ -62,14 +62,20 @@ function getClassList(node: HastNode): string[] {
   return [];
 }
 
-function isSafeRelativeImagePath(src: string): boolean {
-  const cleaned = src.split(/[?#]/)[0];
-  if (!cleaned || cleaned.startsWith("/") || /^[a-zA-Z]:[\\/]/.test(cleaned)) {
+function isSafePathCandidate(value: string): boolean {
+  if (
+    !value ||
+    value.includes("\0") ||
+    value.startsWith("/") ||
+    value.startsWith("\\") ||
+    /^[a-zA-Z]:/.test(value) ||
+    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value)
+  ) {
     return false;
   }
 
   let depth = 0;
-  for (const segment of cleaned.split(/[\\/]+/)) {
+  for (const segment of value.split(/[\\/]+/)) {
     if (!segment || segment === ".") {
       continue;
     }
@@ -83,6 +89,26 @@ function isSafeRelativeImagePath(src: string): boolean {
     }
   }
   return true;
+}
+
+function isSafeRelativeImagePath(src: string): boolean {
+  if (!src || src.includes("\0") || /%00/i.test(src)) {
+    return false;
+  }
+
+  const cleaned = src.split(/[?#]/)[0];
+  if (!isSafePathCandidate(cleaned)) {
+    return false;
+  }
+
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(cleaned);
+  } catch {
+    return false;
+  }
+
+  return isSafePathCandidate(decoded);
 }
 
 function visitElements(

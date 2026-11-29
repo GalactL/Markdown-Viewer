@@ -44,8 +44,30 @@
     print-color-adjust: exact;
   }
 
+  /* Reset layout containers so multi-page PDFs print cleanly without clipping */
+  html,
+  body,
+  #root,
+  .app-shell,
+  .app-workspace,
+  .document-stage,
+  .document-panes,
+  .split-editor-container,
+  .split-preview-pane,
+  .reader-pane,
+  .reader-scroll-container {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
   /* Hide interactive application chrome */
-  .toolbar,
+  .app-toolbar,
+  .app-status-banner,
+  .split-editor-pane,
+  .split-editor-slot,
+  [role="separator"],
   .tab-bar,
   .outline-sidebar,
   .search-bar,
