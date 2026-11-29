@@ -1,0 +1,108 @@
+/* Theme & Typography Custom Properties */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Core surfaces & text */
+  --bg-primary: #ffffff;
+  --bg-secondary: #f6f8fa;
+  --bg-elevated: #ffffff;
+  --text-primary: #1f2328;
+  --text-secondary: #59636e;
+  --text-muted: #6e7781;
+  --border-color: #d0d7de;
+  --accent: #0969da;
+  --code-bg: #f6f8fa;
+  --blockquote-border: #d0d7de;
+
+  /* Typography */
+  --md-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans",
+    Helvetica, Arial, sans-serif;
+  --md-mono-font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo,
+    Consolas, "Liberation Mono", monospace;
+  --md-font-size: 16px;
+  --md-line-height: 1.65;
+  --md-max-width: 820px;
+
+  /* Table & interactive surfaces */
+  --table-row-alt: #f6f8fa;
+  --copy-btn-bg: rgba(255, 255, 255, 0.9);
+  --copy-btn-hover-bg: #eaeef2;
+
+  /* GitHub callout / alert colors */
+  --alert-note: #0969da;
+  --alert-tip: #1a7f37;
+  --alert-important: #8250df;
+  --alert-warning: #9a6700;
+  --alert-caution: #cf222e;
+
+  /* highlight.js light tokens (GitHub Light inspired) */
+  --hljs-text: #24292f;
+  --hljs-comment: #6e7781;
+  --hljs-keyword: #cf222e;
+  --hljs-string: #0a3069;
+  --hljs-number: #0550ae;
+  --hljs-title: #8250df;
+  --hljs-attr: #0550ae;
+  --hljs-variable: #953800;
+  --hljs-type: #953800;
+  --hljs-builtin: #e36209;
+  --hljs-addition-bg: #dafbe1;
+  --hljs-addition-text: #116329;
+  --hljs-deletion-bg: #ffebe9;
+  --hljs-deletion-text: #82071e;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Core surfaces & text */
+  --bg-primary: #0d1117;
+  --bg-secondary: #161b22;
+  --bg-elevated: #21262d;
+  --text-primary: #e6edf3;
+  --text-secondary: #9198a1;
+  --text-muted: #7d8590;
+  --border-color: #30363d;
+  --accent: #58a6ff;
+  --code-bg: #161b22;
+  --blockquote-border: #3d444d;
+
+  /* Typography */
+  --md-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans",
+    Helvetica, Arial, sans-serif;
+  --md-mono-font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo,
+    Consolas, "Liberation Mono", monospace;
+  --md-font-size: 16px;
+  --md-line-height: 1.65;
+  --md-max-width: 820px;
+
+  /* Table & interactive surfaces */
+  --table-row-alt: #161b22;
+  --copy-btn-bg: rgba(33, 38, 45, 0.9);
+  --copy-btn-hover-bg: #30363d;
+
+  /* GitHub callout / alert colors */
+  --alert-note: #58a6ff;
+  --alert-tip: #3fb950;
+  --alert-important: #a371f7;
+  --alert-warning: #d29922;
+  --alert-caution: #f85149;
+
+  /* highlight.js dark tokens (GitHub Dark inspired) */
+  --hljs-text: #e6edf3;
+  --hljs-comment: #8b949e;
+  --hljs-keyword: #ff7b72;
+  --hljs-string: #a5d6ff;
+  --hljs-number: #79c0ff;
+  --hljs-title: #d2a8ff;
+  --hljs-attr: #79c0ff;
+  --hljs-variable: #ffa657;
+  --hljs-type: #ffa657;
+  --hljs-builtin: #ffa657;
+  --hljs-addition-bg: rgba(46, 160, 67, 0.2);
+  --hljs-addition-text: #aff5b4;
+  --hljs-deletion-bg: rgba(248, 81, 73, 0.2);
+  --hljs-deletion-text: #ffdcd7;
+}
