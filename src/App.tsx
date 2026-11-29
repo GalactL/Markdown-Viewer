@@ -1,26 +1,55 @@
+/// <reference types="vite/client" />
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type DragEvent,
   type ReactNode,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { Clock, FileText, FolderOpen, Trash2, Upload } from "lucide-react";
+import {
+  Clock,
+  Download,
+  FileCode,
+  FileText,
+  FolderOpen,
+  Printer,
+  Trash2,
+  Upload,
+} from "lucide-react";
 
 import "katex/dist/katex.min.css";
 import "./styles/themes.css";
 import "./styles/markdown.css";
 import "./styles/app.css";
+import "./styles/print.css";
+
+import themesCssRaw from "./styles/themes.css?raw";
+import markdownCssRaw from "./styles/markdown.css?raw";
 
 import type { HeadingItem } from "./markdown/headings.ts";
+import { renderMarkdown } from "./markdown/renderer.ts";
+import { buildStandaloneHtml } from "./export/htmlExport.ts";
+import { resolveExternalChange } from "./state/liveReload.ts";
+import {
+  DEFAULT_SETTINGS,
+  applySettingsToDocument,
+  loadSettings,
+  saveSettings,
+  type AppSettings,
+} from "./state/settings.ts";
 import { useTabsStore, type TabItem } from "./state/tabs.ts";
+import { ConflictBanner } from "./components/ConflictBanner.tsx";
 import { OutlineSidebar } from "./components/OutlineSidebar.tsx";
 import { ReaderView } from "./components/ReaderView.tsx";
 import { SearchBar } from "./components/SearchBar.tsx";
+import { SettingsModal } from "./components/SettingsModal.tsx";
+import { SplitEditor } from "./components/SplitEditor.tsx";
 import { TabBar } from "./components/TabBar.tsx";
 import { Toolbar, type ThemePreference } from "./components/Toolbar.tsx";
 
@@ -31,6 +60,10 @@ interface FilePayload {
   dir: string;
 }
 
+interface FileChangedPayload {
+  path: string;
+}
+
 export interface AppProps {
   /** Optional slot for T4 SplitEditor component */
   renderSplitEditor?: (props: {
@@ -39,13 +72,50 @@ export interface AppProps {
     onChange: (content: string) => void;
     onSave: () => void;
   }) => ReactNode;
-  /** Optional slot for T5 Export menu */
+  /** Optional slot for T5/T6 Export menu */
   exportMenuSlot?: ReactNode;
   /** Optional handler for Settings modal (Ctrl+,) */
   onOpenSettings?: () => void;
 }
 
-const THEME_STORAGE_KEY = "md-viewer:theme";
+const RESTORED_TABS_STORAGE_KEY = "md-viewer:open-tabs";
+
+const exportMenuContainerStyle: CSSProperties = {
+  position: "relative",
+  display: "inline-flex",
+};
+
+const exportMenuDropdownStyle: CSSProperties = {
+  position: "absolute",
+  top: "calc(100% + 4px)",
+  right: 0,
+  zIndex: 40,
+  minWidth: "168px",
+  padding: "0.25rem",
+  borderRadius: "8px",
+  border: "1px solid var(--border-color)",
+  backgroundColor: "var(--bg-elevated)",
+  boxShadow: "0 8px 24px rgba(0, 0, 0, 0.16)",
+  display: "flex",
+  flexDirection: "column",
+  gap: "2px",
+};
+
+const exportMenuItemStyle: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "0.5rem",
+  width: "100%",
+  padding: "0.45rem 0.65rem",
+  border: "none",
+  borderRadius: "6px",
+  background: "transparent",
+  color: "var(--text-primary)",
+  fontFamily: "inherit",
+  fontSize: "0.8125rem",
+  textAlign: "left",
+  cursor: "pointer",
+};
 
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -54,21 +124,6 @@ function isTauriRuntime(): boolean {
 function isMarkdownFileName(name: string): boolean {
   const lower = name.toLowerCase();
   return lower.endsWith(".md") || lower.endsWith(".markdown");
-}
-
-function loadThemePreference(): ThemePreference {
-  if (typeof window === "undefined") {
-    return "system";
-  }
-  try {
-    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (stored === "light" || stored === "dark" || stored === "system") {
-      return stored;
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-  return "system";
 }
 
 function getSystemTheme(): "light" | "dark" {
@@ -83,7 +138,8 @@ function getSystemTheme(): "light" | "dark" {
 function readBrowserFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onload = () =>
+      resolve(typeof reader.result === "string" ? reader.result : "");
     reader.onerror = () => reject(reader.error ?? new Error("Failed to read file"));
     reader.readAsText(file);
   });
@@ -97,6 +153,57 @@ function extractFileName(filePath: string): string {
 function extractDir(filePath: string): string {
   const idx = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
   return idx > 0 ? filePath.slice(0, idx) : "";
+}
+
+function stripMarkdownExtension(name: string): string {
+  return name.replace(/\.(md|markdown)$/i, "") || "document";
+}
+
+function normalizePathForCompare(filePath: string): string {
+  return filePath.replace(/\\/g, "/").toLowerCase();
+}
+
+function loadRestoredTabPaths(): string[] {
+  if (typeof window === "undefined") {
+    return [];
+  }
+  try {
+    const raw = window.localStorage.getItem(RESTORED_TABS_STORAGE_KEY);
+    if (!raw) {
+      return [];
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter(
+      (item): item is string => typeof item === "string" && item.trim().length > 0,
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveRestoredTabPaths(paths: string[]): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(RESTORED_TABS_STORAGE_KEY, JSON.stringify(paths));
+  } catch {
+    // Ignore storage quota or restricted environment errors
+  }
+}
+
+function clearRestoredTabPaths(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.removeItem(RESTORED_TABS_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
 }
 
 export function App({
@@ -120,11 +227,23 @@ export function App({
     clearRecent,
   } = useTabsStore();
 
-  const [themePreference, setThemePreference] =
-    useState<ThemePreference>(loadThemePreference);
+  const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+  const settingsRef = useRef<AppSettings>(settings);
+  settingsRef.current = settings;
+
+  const tabsRef = useRef<TabItem[]>(tabs);
+  tabsRef.current = tabs;
+
   const [systemTheme, setSystemTheme] = useState<"light" | "dark">(getSystemTheme);
+  const themePreference: ThemePreference = settings.theme;
   const resolvedTheme: "light" | "dark" =
     themePreference === "system" ? systemTheme : themePreference;
+
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState<boolean>(false);
+  const [pendingDiskChanges, setPendingDiskChanges] = useState<
+    Record<string, string>
+  >({});
 
   const [headings, setHeadings] = useState<HeadingItem[]>([]);
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
@@ -145,6 +264,20 @@ export function App({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+  const watchedPathsRef = useRef<Set<string>>(new Set());
+  const hasRestoredTabsRef = useRef<boolean>(false);
+
+  const clearPendingDiskChange = useCallback((tabId: string) => {
+    setPendingDiskChanges((prev) => {
+      if (!(tabId in prev)) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
+  }, []);
 
   // Sync system color-scheme preference
   useEffect(() => {
@@ -159,15 +292,21 @@ export function App({
     return () => mediaQuery.removeEventListener("change", handleChange);
   }, []);
 
-  // Apply data-theme="light" | "dark" on document.documentElement and persist preference
+  // Apply settings (typography, layout, zoom) and persist to localStorage
+  useEffect(() => {
+    applySettingsToDocument(settings);
+    document.documentElement.style.fontSize = `${settings.zoom}%`;
+    document.documentElement.style.setProperty(
+      "--app-zoom",
+      String(settings.zoom / 100),
+    );
+    saveSettings(settings);
+  }, [settings]);
+
+  // Apply data-theme="light" | "dark" on document.documentElement
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", resolvedTheme);
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, themePreference);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [resolvedTheme, themePreference]);
+  }, [resolvedTheme]);
 
   // Clear transient status banner
   useEffect(() => {
@@ -177,6 +316,38 @@ export function App({
     const timer = window.setTimeout(() => setStatusMessage(null), 3500);
     return () => window.clearTimeout(timer);
   }, [statusMessage]);
+
+  // Close export dropdown on outside click or Escape
+  useEffect(() => {
+    if (!isExportMenuOpen) {
+      return;
+    }
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        exportMenuRef.current &&
+        !exportMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsExportMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsExportMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isExportMenuOpen]);
+
+  useEffect(() => {
+    if (!activeTab) {
+      setIsExportMenuOpen(false);
+    }
+  }, [activeTab]);
 
   // Open a Markdown file by filesystem path via Tauri command
   const openMarkdownPath = useCallback(
@@ -190,6 +361,7 @@ export function App({
           name: payload.name,
           content: payload.content,
           dir: payload.dir,
+          mode: settingsRef.current.defaultMode,
         });
       } catch (error) {
         const message =
@@ -200,24 +372,37 @@ export function App({
     [openFile],
   );
 
-  // On mount, fetch initial CLI/associated files from Tauri
+  // On mount, fetch initial CLI/associated files and restore saved tabs if enabled
   useEffect(() => {
     let cancelled = false;
 
     async function loadInitialFiles() {
       try {
         const initialPaths = await invoke<string[]>("get_initial_files");
-        if (cancelled || !Array.isArray(initialPaths)) {
-          return;
+        if (!cancelled && Array.isArray(initialPaths)) {
+          for (const filePath of initialPaths) {
+            if (cancelled) {
+              break;
+            }
+            await openMarkdownPath(filePath);
+          }
         }
-        for (const filePath of initialPaths) {
+      } catch {
+        // Running outside Tauri (browser / test environment)
+      }
+
+      if (!cancelled && settingsRef.current.restoreTabs && isTauriRuntime()) {
+        const savedPaths = loadRestoredTabPaths();
+        for (const filePath of savedPaths) {
           if (cancelled) {
             break;
           }
           await openMarkdownPath(filePath);
         }
-      } catch {
-        // Running outside Tauri (browser / test environment)
+      }
+
+      if (!cancelled) {
+        hasRestoredTabsRef.current = true;
       }
     }
 
@@ -226,6 +411,139 @@ export function App({
       cancelled = true;
     };
   }, [openMarkdownPath]);
+
+  // Persist open tab file paths when restoreTabs is enabled
+  useEffect(() => {
+    if (!hasRestoredTabsRef.current) {
+      return;
+    }
+    if (settings.restoreTabs) {
+      const openPaths = tabs
+        .map((tab) => tab.path)
+        .filter((filePath): filePath is string => Boolean(filePath));
+      saveRestoredTabPaths(openPaths);
+    } else {
+      clearRestoredTabPaths();
+    }
+  }, [tabs, settings.restoreTabs]);
+
+  // Manage Tauri file watchers for open tabs when liveReload is enabled
+  useEffect(() => {
+    if (!isTauriRuntime()) {
+      return;
+    }
+
+    const desiredPaths = settings.liveReload
+      ? new Set(
+          tabs
+            .map((tab) => tab.path)
+            .filter((filePath): filePath is string => Boolean(filePath)),
+        )
+      : new Set<string>();
+
+    for (const filePath of desiredPaths) {
+      if (!watchedPathsRef.current.has(filePath)) {
+        watchedPathsRef.current.add(filePath);
+        void invoke("watch_file", { path: filePath }).catch(() => {
+          watchedPathsRef.current.delete(filePath);
+        });
+      }
+    }
+
+    for (const filePath of Array.from(watchedPathsRef.current)) {
+      if (!desiredPaths.has(filePath)) {
+        watchedPathsRef.current.delete(filePath);
+        void invoke("unwatch_file", { path: filePath }).catch(() => {});
+      }
+    }
+  }, [tabs, settings.liveReload]);
+
+  // Clean up all file watchers on unmount
+  useEffect(() => {
+    return () => {
+      if (!isTauriRuntime()) {
+        return;
+      }
+      for (const filePath of Array.from(watchedPathsRef.current)) {
+        void invoke("unwatch_file", { path: filePath }).catch(() => {});
+      }
+      watchedPathsRef.current.clear();
+    };
+  }, []);
+
+  // Listen for Tauri "file-changed" events when liveReload is enabled
+  useEffect(() => {
+    if (!isTauriRuntime() || !settings.liveReload) {
+      return;
+    }
+
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+
+    void listen<FileChangedPayload>("file-changed", (event) => {
+      if (cancelled) {
+        return;
+      }
+      const changedPath = event.payload?.path;
+      if (!changedPath) {
+        return;
+      }
+
+      const normalizedChanged = normalizePathForCompare(changedPath);
+      const matchingTabs = tabsRef.current.filter(
+        (tab) =>
+          tab.path !== null &&
+          (tab.path === changedPath ||
+            normalizePathForCompare(tab.path) === normalizedChanged),
+      );
+
+      if (matchingTabs.length === 0) {
+        return;
+      }
+
+      void invoke<FilePayload>("read_markdown_file", { path: changedPath })
+        .then((payload) => {
+          if (cancelled) {
+            return;
+          }
+          for (const tab of matchingTabs) {
+            const latestTab =
+              tabsRef.current.find((item) => item.id === tab.id) ?? tab;
+            const resolution = resolveExternalChange(latestTab, payload.content);
+            if (resolution === "AUTO_RELOAD") {
+              updateContent(latestTab.id, payload.content);
+              markSaved(latestTab.id);
+              clearPendingDiskChange(latestTab.id);
+            } else if (resolution === "SHOW_CONFLICT") {
+              setPendingDiskChanges((prev) => ({
+                ...prev,
+                [latestTab.id]: payload.content,
+              }));
+            } else {
+              clearPendingDiskChange(latestTab.id);
+            }
+          }
+        })
+        .catch(() => {
+          // Ignore transient read errors during atomic editor saves
+        });
+    })
+      .then((fn) => {
+        if (cancelled) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {
+        // Ignore if event listener is unavailable
+      });
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [settings.liveReload, updateContent, markSaved, clearPendingDiskChange]);
 
   // Tauri native drag-and-drop listener
   useEffect(() => {
@@ -313,6 +631,7 @@ export function App({
             path: null,
             name: file.name,
             content,
+            mode: settingsRef.current.defaultMode,
           });
         } catch {
           setStatusMessage(`Could not read ${file.name}`);
@@ -331,6 +650,7 @@ export function App({
 
       if (!isTauriRuntime()) {
         markSaved(tab.id);
+        clearPendingDiskChange(tab.id);
         setStatusMessage(`Saved ${tab.name}`);
         return true;
       }
@@ -358,6 +678,7 @@ export function App({
           extractFileName(targetPath),
           extractDir(targetPath),
         );
+        clearPendingDiskChange(tab.id);
         setStatusMessage(`Saved ${extractFileName(targetPath)}`);
         return true;
       } catch (error) {
@@ -367,7 +688,7 @@ export function App({
         return false;
       }
     },
-    [markSaved],
+    [markSaved, clearPendingDiskChange],
   );
 
   const handleRequestCloseTab = useCallback(
@@ -375,21 +696,23 @@ export function App({
       const result = closeTabById(id, false);
       if (result.needsConfirm) {
         setPendingCloseTabId(id);
+      } else {
+        clearPendingDiskChange(id);
       }
     },
-    [closeTabById],
+    [closeTabById, clearPendingDiskChange],
   );
 
   const handleCycleTheme = useCallback(() => {
-    setThemePreference((prev) => {
-      if (prev === "light") {
-        return "dark";
-      }
-      if (prev === "dark") {
-        return "system";
-      }
-      return "light";
-    });
+    setSettings((prev) => ({
+      ...prev,
+      theme:
+        prev.theme === "light"
+          ? "dark"
+          : prev.theme === "dark"
+            ? "system"
+            : "light",
+    }));
   }, []);
 
   const handleOpenSearch = useCallback(() => {
@@ -451,14 +774,68 @@ export function App({
   const handleSettingsClick = useCallback(() => {
     if (onOpenSettings) {
       onOpenSettings();
-    } else {
-      setStatusMessage("Settings panel ready for configuration.");
     }
+    setIsSettingsOpen(true);
   }, [onOpenSettings]);
 
-  const handleExportClick = useCallback(() => {
-    setStatusMessage("Export menu ready.");
-  }, []);
+  const handleExportHtml = useCallback(async () => {
+    if (!activeTab) {
+      return;
+    }
+    setIsExportMenuOpen(false);
+
+    try {
+      const rendered = await renderMarkdown(activeTab.content, {
+        baseDir: activeTab.dir,
+      });
+      const baseName = stripMarkdownExtension(activeTab.name);
+      const html = buildStandaloneHtml({
+        title: baseName,
+        bodyHtml: rendered.html,
+        theme: resolvedTheme,
+        themeCss: themesCssRaw,
+        markdownCss: markdownCssRaw,
+      });
+
+      if (isTauriRuntime()) {
+        const chosen = await saveDialog({
+          defaultPath: `${baseName}.html`,
+          filters: [{ name: "HTML", extensions: ["html", "htm"] }],
+        });
+        if (!chosen) {
+          return;
+        }
+        await invoke("write_markdown_file", {
+          path: chosen,
+          content: html,
+        });
+        setStatusMessage(`Exported ${extractFileName(chosen)}`);
+      } else {
+        const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${baseName}.html`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        setStatusMessage(`Exported ${baseName}.html`);
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      setStatusMessage(`Export HTML failed: ${message}`);
+    }
+  }, [activeTab, resolvedTheme]);
+
+  const handleExportPdf = useCallback(() => {
+    if (!activeTab) {
+      return;
+    }
+    setIsExportMenuOpen(false);
+    window.print();
+  }, [activeTab]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -559,6 +936,65 @@ export function App({
       ? tabs.find((tab) => tab.id === pendingCloseTabId) ?? null
       : null;
 
+  const resolvedExportMenuSlot: ReactNode =
+    exportMenuSlot ?? (
+      <div ref={exportMenuRef} style={exportMenuContainerStyle}>
+        <button
+          type="button"
+          className={`toolbar-btn${isExportMenuOpen ? " is-active" : ""}`}
+          onClick={() => setIsExportMenuOpen((prev) => !prev)}
+          disabled={!activeTab}
+          aria-haspopup="menu"
+          aria-expanded={isExportMenuOpen}
+          aria-label="Export document"
+          title="Export document"
+        >
+          <Download size={16} aria-hidden="true" />
+          <span className="toolbar-label">Export</span>
+        </button>
+
+        {isExportMenuOpen && activeTab && (
+          <div
+            role="menu"
+            aria-label="Export options"
+            style={exportMenuDropdownStyle}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              style={exportMenuItemStyle}
+              onClick={() => void handleExportHtml()}
+            >
+              <FileCode size={15} aria-hidden="true" />
+              <span>Export HTML</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              style={exportMenuItemStyle}
+              onClick={handleExportPdf}
+            >
+              <Printer size={15} aria-hidden="true" />
+              <span>Export PDF</span>
+            </button>
+          </div>
+        )}
+      </div>
+    );
+
+  const readerViewElement = activeTab ? (
+    <ReaderView
+      tab={activeTab}
+      resolvedTheme={resolvedTheme}
+      searchQuery={isSearchOpen ? searchQuery : ""}
+      activeMatchIndex={activeMatchIndex}
+      scrollToHeadingRequest={scrollToHeadingRequest}
+      onHeadingsChange={setHeadings}
+      onSearchMatchesChange={setSearchMatchCount}
+      onScrollTopChange={(top) => updateScrollTop(activeTab.id, top)}
+    />
+  ) : null;
+
   return (
     <div
       className="app-shell"
@@ -598,8 +1034,7 @@ export function App({
         onToggleSearch={handleToggleSearch}
         onCycleTheme={handleCycleTheme}
         onOpenSettings={handleSettingsClick}
-        onOpenExport={handleExportClick}
-        exportMenuSlot={exportMenuSlot}
+        exportMenuSlot={resolvedExportMenuSlot}
       />
 
       <TabBar
@@ -627,6 +1062,22 @@ export function App({
             />
 
             <div className="document-stage">
+              {pendingDiskChanges[activeTab.id] !== undefined && (
+                <ConflictBanner
+                  fileName={activeTab.name}
+                  onReload={() => {
+                    const diskContent = pendingDiskChanges[activeTab.id];
+                    if (diskContent !== undefined) {
+                      updateContent(activeTab.id, diskContent);
+                      markSaved(activeTab.id);
+                      clearPendingDiskChange(activeTab.id);
+                      setStatusMessage(`Reloaded ${activeTab.name} from disk`);
+                    }
+                  }}
+                  onDismiss={() => clearPendingDiskChange(activeTab.id)}
+                />
+              )}
+
               <SearchBar
                 isOpen={isSearchOpen}
                 query={searchQuery}
@@ -641,52 +1092,53 @@ export function App({
 
               <div
                 className={`document-panes${
-                  activeTab.mode === "split" ? " is-split" : ""
+                  activeTab.mode === "split" && renderSplitEditor
+                    ? " is-split"
+                    : ""
                 }`}
               >
-                {activeTab.mode === "split" && (
+                {activeTab.mode === "split" ? (
+                  renderSplitEditor ? (
+                    <>
+                      <section
+                        className="split-editor-slot"
+                        aria-label="Markdown editor"
+                      >
+                        {renderSplitEditor({
+                          tab: activeTab,
+                          resolvedTheme,
+                          onChange: (next) => updateContent(activeTab.id, next),
+                          onSave: () => void handleSaveTab(activeTab),
+                        })}
+                      </section>
+
+                      <section
+                        className="reader-pane"
+                        aria-label="Rendered Markdown document"
+                      >
+                        {readerViewElement}
+                      </section>
+                    </>
+                  ) : (
+                    <SplitEditor
+                      content={activeTab.content}
+                      theme={resolvedTheme}
+                      lineNumbers={settings.lineNumbers}
+                      wordWrap={settings.wordWrap}
+                      tabSize={settings.tabSize}
+                      onChange={(next) => updateContent(activeTab.id, next)}
+                      onSave={() => void handleSaveTab(activeTab)}
+                      readerElement={readerViewElement}
+                    />
+                  )
+                ) : (
                   <section
-                    className="split-editor-slot"
-                    aria-label="Markdown editor"
+                    className="reader-pane"
+                    aria-label="Rendered Markdown document"
                   >
-                    {renderSplitEditor ? (
-                      renderSplitEditor({
-                        tab: activeTab,
-                        resolvedTheme,
-                        onChange: (next) => updateContent(activeTab.id, next),
-                        onSave: () => void handleSaveTab(activeTab),
-                      })
-                    ) : (
-                      <textarea
-                        className="split-editor-fallback"
-                        value={activeTab.content}
-                        onChange={(event) =>
-                          updateContent(activeTab.id, event.target.value)
-                        }
-                        aria-label={`Edit ${activeTab.name}`}
-                        spellCheck={false}
-                      />
-                    )}
+                    {readerViewElement}
                   </section>
                 )}
-
-                <section
-                  className="reader-pane"
-                  aria-label="Rendered Markdown document"
-                >
-                  <ReaderView
-                    tab={activeTab}
-                    resolvedTheme={resolvedTheme}
-                    searchQuery={isSearchOpen ? searchQuery : ""}
-                    activeMatchIndex={activeMatchIndex}
-                    scrollToHeadingRequest={scrollToHeadingRequest}
-                    onHeadingsChange={setHeadings}
-                    onSearchMatchesChange={setSearchMatchCount}
-                    onScrollTopChange={(top) =>
-                      updateScrollTop(activeTab.id, top)
-                    }
-                  />
-                </section>
               </div>
             </div>
           </>
@@ -781,6 +1233,14 @@ export function App({
         </div>
       )}
 
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        settings={settings}
+        onChange={setSettings}
+        onClose={() => setIsSettingsOpen(false)}
+        onReset={() => setSettings({ ...DEFAULT_SETTINGS })}
+      />
+
       {pendingCloseTab && (
         <div
           className="modal-backdrop"
@@ -809,6 +1269,7 @@ export function App({
                 className="btn-danger"
                 onClick={() => {
                   closeTabById(pendingCloseTab.id, true);
+                  clearPendingDiskChange(pendingCloseTab.id);
                   setPendingCloseTabId(null);
                 }}
               >
@@ -821,6 +1282,7 @@ export function App({
                   void handleSaveTab(pendingCloseTab).then((saved) => {
                     if (saved) {
                       closeTabById(pendingCloseTab.id, true);
+                      clearPendingDiskChange(pendingCloseTab.id);
                       setPendingCloseTabId(null);
                     }
                   });
