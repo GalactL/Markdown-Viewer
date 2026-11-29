@@ -1,0 +1,168 @@
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FilePayload {
+    pub path: String,
+    pub name: String,
+    pub content: String,
+    pub dir: String,
+}
+
+#[derive(Debug, Default)]
+pub struct InitialFiles(pub Mutex<Vec<String>>);
+
+/// Filters CLI arguments for Markdown files (`.md` / `.markdown`) or existing files on disk.
+pub fn collect_initial_files_from_args<I, S>(args: I) -> Vec<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    args.into_iter()
+        .map(|arg| arg.as_ref().to_string())
+        .filter(|arg| {
+            if arg.is_empty() || arg.starts_with('-') {
+                return false;
+            }
+            let lower = arg.to_ascii_lowercase();
+            lower.ends_with(".md")
+                || lower.ends_with(".markdown")
+                || Path::new(arg).is_file()
+        })
+        .collect()
+}
+
+/// Validates that an external URL uses strictly `http`, `https`, or `mailto`.
+pub fn validate_external_url(raw: &str) -> Result<Url, String> {
+    let parsed = Url::parse(raw).map_err(|e| format!("Invalid URL: {e}"))?;
+    match parsed.scheme() {
+        "http" | "https" | "mailto" => Ok(parsed),
+        scheme => Err(format!(
+            "Unsupported URL scheme '{scheme}': only http, https, and mailto are allowed"
+        )),
+    }
+}
+
+#[tauri::command]
+pub fn read_markdown_file(path: String) -> Result<FilePayload, String> {
+    let file_path = Path::new(&path);
+    let content = fs::read_to_string(file_path)
+        .map_err(|e| format!("Failed to read file '{path}': {e}"))?;
+    let name = file_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let dir = file_path
+        .parent()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+
+    Ok(FilePayload {
+        path,
+        name,
+        content,
+        dir,
+    })
+}
+
+#[tauri::command]
+pub fn write_markdown_file(path: String, content: String) -> Result<(), String> {
+    fs::write(&path, content).map_err(|e| format!("Failed to write file '{path}': {e}"))
+}
+
+#[tauri::command]
+pub fn get_initial_files(state: tauri::State<'_, InitialFiles>) -> Vec<String> {
+    state
+        .0
+        .lock()
+        .map(|files| files.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    let validated = validate_external_url(&url)?;
+    let target = validated.as_str();
+
+    #[cfg(target_os = "windows")]
+    let spawn_result = Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", target])
+        .spawn();
+
+    #[cfg(target_os = "macos")]
+    let spawn_result = Command::new("open").arg(target).spawn();
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let spawn_result = Command::new("xdg-open").arg(target).spawn();
+
+    spawn_result
+        .map(|_| ())
+        .map_err(|e| format!("Failed to open external URL '{target}': {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn accepts_http_https_and_mailto_urls() {
+        assert!(validate_external_url("https://example.com").is_ok());
+        assert!(validate_external_url("http://example.com/docs?q=1").is_ok());
+        assert!(validate_external_url("mailto:user@example.com").is_ok());
+    }
+
+    #[test]
+    fn rejects_disallowed_url_schemes() {
+        assert!(validate_external_url("javascript:alert(1)").is_err());
+        assert!(validate_external_url("file:///etc/passwd").is_err());
+        assert!(validate_external_url("data:text/html,<script>alert(1)</script>").is_err());
+        assert!(open_external_url("javascript:alert(1)".to_string()).is_err());
+        assert!(open_external_url("file:///etc/passwd".to_string()).is_err());
+    }
+
+    #[test]
+    fn read_and_write_markdown_file_round_trip() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock before unix epoch")
+            .as_nanos();
+        let file_name = format!("md-viewer-test-{nanos}.md");
+        let temp_path = std::env::temp_dir().join(&file_name);
+        let path_str = temp_path.to_string_lossy().into_owned();
+        let expected_content = "# Hello\n\nRound-trip content.\n".to_string();
+
+        write_markdown_file(path_str.clone(), expected_content.clone())
+            .expect("write_markdown_file should succeed");
+
+        let payload =
+            read_markdown_file(path_str.clone()).expect("read_markdown_file should succeed");
+
+        assert_eq!(payload.path, path_str);
+        assert_eq!(payload.name, file_name);
+        assert_eq!(payload.content, expected_content);
+        assert_eq!(Path::new(&payload.dir), std::env::temp_dir().as_path());
+
+        let _ = fs::remove_file(&temp_path);
+    }
+
+    #[test]
+    fn collects_markdown_and_existing_files_from_cli_args() {
+        let args = vec![
+            "--flag",
+            "notes.md",
+            "README.MARKDOWN",
+            "nonexistent.txt",
+        ];
+        let collected = collect_initial_files_from_args(args);
+        assert_eq!(
+            collected,
+            vec!["notes.md".to_string(), "README.MARKDOWN".to_string()]
+        );
+    }
+}
