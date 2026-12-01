@@ -53,6 +53,7 @@ import { ReaderView } from "./components/ReaderView.tsx";
 import { SearchBar } from "./components/SearchBar.tsx";
 import { SettingsModal } from "./components/SettingsModal.tsx";
 import { SplitEditor } from "./components/SplitEditor.tsx";
+import { ContextMenu, type ContextMenuItem } from "./components/ContextMenu.tsx";
 import { TabBar } from "./components/TabBar.tsx";
 import { Toolbar, type ThemePreference } from "./components/Toolbar.tsx";
 
@@ -264,6 +265,11 @@ export function App({
 
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    items: ContextMenuItem[];
+  } | null>(null);
   const [isPendingExit, setIsPendingExit] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -1192,6 +1198,40 @@ export function App({
         activeTabId={activeTabId}
         onSelectTab={selectTab}
         onCloseTab={handleRequestCloseTab}
+        onTabContextMenu={(tab, position) => {
+          const tabPath = tab.path;
+          setContextMenu({
+            x: position.x,
+            y: position.y,
+            items: [
+              {
+                id: "reveal-in-folder",
+                label: "Open containing folder",
+                disabled: tabPath === null || !isTauriRuntime(),
+                onSelect: () => {
+                  if (tabPath) {
+                    void invoke("reveal_in_folder", { path: tabPath });
+                  }
+                },
+              },
+              {
+                id: "copy-path",
+                label: "Copy path",
+                disabled: tabPath === null,
+                onSelect: () => {
+                  if (tabPath) {
+                    void navigator.clipboard?.writeText(tabPath);
+                  }
+                },
+              },
+              {
+                id: "close-tab",
+                label: "Close",
+                onSelect: () => handleRequestCloseTab(tab.id),
+              },
+            ],
+          });
+        }}
       />
 
       {statusMessage && (
@@ -1341,7 +1381,36 @@ export function App({
                   </div>
                   <ul className="welcome-recent-list">
                     {recentFiles.map((file) => (
-                      <li key={file.path} className="welcome-recent-item">
+                      <li
+                        key={file.path}
+                        className="welcome-recent-item"
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          setContextMenu({
+                            x: event.clientX,
+                            y: event.clientY,
+                            items: [
+                              {
+                                id: "reveal-in-folder",
+                                label: "Open containing folder",
+                                disabled: !isTauriRuntime(),
+                                onSelect: () => {
+                                  void invoke("reveal_in_folder", {
+                                    path: file.path,
+                                  });
+                                },
+                              },
+                              {
+                                id: "copy-path",
+                                label: "Copy path",
+                                onSelect: () => {
+                                  void navigator.clipboard?.writeText(file.path);
+                                },
+                              },
+                            ],
+                          });
+                        }}
+                      >
                         <button
                           type="button"
                           className="welcome-recent-btn"
@@ -1485,6 +1554,14 @@ export function App({
             </div>
           </div>
         </div>
+      )}
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenu.items}
+          onClose={() => setContextMenu(null)}
+        />
       )}
     </div>
   );

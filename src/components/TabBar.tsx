@@ -6,6 +6,7 @@ export interface TabBarProps {
   activeTabId: string | null;
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
+  onTabContextMenu?: (tab: TabItem, position: { x: number; y: number }) => void;
 }
 
 export function TabBar({
@@ -13,6 +14,7 @@ export function TabBar({
   activeTabId,
   onSelectTab,
   onCloseTab,
+  onTabContextMenu,
 }: TabBarProps) {
   if (tabs.length === 0) {
     return null;
@@ -31,6 +33,10 @@ export function TabBar({
             className={`tab-item${isActive ? " is-active" : ""}`}
             title={tab.path ?? tab.name}
             onClick={() => onSelectTab(tab.id)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              onTabContextMenu?.(tab, { x: event.clientX, y: event.clientY });
+            }}
             onMouseDown={(event) => {
               if (event.button === 1) {
                 event.preventDefault();

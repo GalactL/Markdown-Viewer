@@ -105,6 +105,38 @@ pub fn open_external_url(url: String) -> Result<(), String> {
         .map_err(|e| format!("Failed to open external URL '{target}': {e}"))
 }
 
+#[tauri::command]
+pub fn reveal_in_folder(path: String) -> Result<(), String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("Path cannot be empty".to_string());
+    }
+
+    let target = Path::new(trimmed);
+    let exists = target.exists() || target.parent().is_some_and(|parent| parent.exists());
+    if !exists {
+        return Err(format!("Path '{trimmed}' does not exist"));
+    }
+
+    #[cfg(target_os = "windows")]
+    let spawn_result = Command::new("explorer")
+        .arg(format!("/select,{trimmed}"))
+        .spawn();
+
+    #[cfg(target_os = "macos")]
+    let spawn_result = Command::new("open").args(["-R", trimmed]).spawn();
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let spawn_result = {
+        let parent_dir = target.parent().unwrap_or_else(|| Path::new("."));
+        Command::new("xdg-open").arg(parent_dir).spawn()
+    };
+
+    spawn_result
+        .map(|_| ())
+        .map_err(|e| format!("Failed to reveal '{trimmed}' in folder: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,5 +196,12 @@ mod tests {
             collected,
             vec!["notes.md".to_string(), "README.MARKDOWN".to_string()]
         );
+    }
+
+    #[test]
+    fn reveal_in_folder_rejects_empty_and_missing_paths() {
+        assert!(reveal_in_folder("".to_string()).is_err());
+        assert!(reveal_in_folder("   ".to_string()).is_err());
+        assert!(reveal_in_folder("Z:\\definitely-missing-dir-12345\\missing.md".to_string()).is_err());
     }
 }
