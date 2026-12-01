@@ -64,6 +64,7 @@
 
   /* Hide interactive application chrome */
   .app-toolbar,
+  .app-statusbar,
   .app-status-banner,
   .split-editor-pane,
   .split-editor-slot,
