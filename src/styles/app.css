@@ -41,6 +41,37 @@ textarea:focus-visible,
   outline-offset: 2px;
 }
 
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-slide-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ui-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 /* Shell Layout */
 .app-shell {
   position: relative;
@@ -50,6 +81,7 @@ textarea:focus-visible,
   width: 100vw;
   background-color: var(--bg-primary);
   color: var(--text-primary);
+  animation: ui-fade-in 180ms ease-out;
 }
 
 /* Toolbar */
@@ -131,6 +163,95 @@ textarea:focus-visible,
 
 .toolbar-btn:disabled {
   opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* Toolbar Zoom Popover */
+.zoom-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.zoom-trigger-value {
+  font-variant-numeric: tabular-nums;
+  min-width: 2.5rem;
+  text-align: right;
+}
+
+.zoom-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-elevated);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  white-space: nowrap;
+  animation: ui-slide-in-up 180ms ease-out;
+}
+
+.zoom-popover-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.zoom-popover-btn:hover:not(:disabled) {
+  background-color: var(--bg-primary);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.zoom-popover-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.zoom-slider {
+  width: 120px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.zoom-reset-btn {
+  height: 26px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background-color: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.zoom-reset-btn:hover:not(:disabled) {
+  background-color: var(--bg-primary);
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.zoom-reset-btn:disabled {
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
@@ -264,6 +385,7 @@ textarea:focus-visible,
   border-right: 1px solid var(--border-color);
   flex-shrink: 0;
   overflow: hidden;
+  animation: ui-slide-in-left 180ms ease-out;
 }
 
 .outline-header {
@@ -399,8 +521,12 @@ textarea:focus-visible,
   background-color: var(--bg-secondary);
   color: var(--text-primary);
   font-family: var(--md-mono-font-family);
-  font-size: 0.9rem;
+  font-size: calc(0.9rem * var(--app-zoom, 1));
   line-height: 1.6;
+}
+
+.document-stage .split-editor-pane .cm-editor {
+  font-size: calc(14px * var(--app-zoom, 1));
 }
 
 .reader-pane {
@@ -413,9 +539,13 @@ textarea:focus-visible,
 .reader-scroll-container {
   flex: 1;
   overflow-y: auto;
-  overflow-x: hidden;
+  overflow-x: auto;
   padding: 2rem 2.25rem 4rem;
   scroll-behavior: smooth;
+}
+
+.reader-scroll-container .markdown-body {
+  zoom: var(--app-zoom, 1);
 }
 
 .reader-article {
@@ -851,6 +981,16 @@ textarea:focus-visible,
   }
 }
 
+.modal-backdrop,
+.settings-backdrop {
+  animation: ui-fade-in 180ms ease-out;
+}
+
+.modal-card,
+.settings-modal {
+  animation: ui-slide-in-up 180ms ease-out;
+}
+
 .context-menu {
   position: fixed;
   z-index: 1000;
@@ -904,6 +1044,13 @@ textarea:focus-visible,
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .app-shell,
+  .zoom-popover,
+  .outline-sidebar,
+  .modal-backdrop,
+  .settings-backdrop,
+  .modal-card,
+  .settings-modal,
   .context-menu {
     animation: none;
   }

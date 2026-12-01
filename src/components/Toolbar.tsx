@@ -1,17 +1,26 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   BookOpen,
   Columns2,
   Download,
   FolderOpen,
   ListTree,
+  Minus,
   Monitor,
   Moon,
+  Plus,
   Save,
   Search,
   Settings,
   Sun,
+  ZoomIn,
 } from "lucide-react";
+import {
+  ZOOM_MAX,
+  ZOOM_MIN,
+  ZOOM_STEP,
+  clampZoom,
+} from "../state/settings.ts";
 import type { TabMode } from "../state/tabs.ts";
 
 export type ThemePreference = "light" | "dark" | "system";
@@ -23,6 +32,8 @@ export interface ToolbarProps {
   isOutlineOpen: boolean;
   isSearchOpen: boolean;
   themePreference: ThemePreference;
+  zoom: number;
+  onChangeZoom: (zoom: number) => void;
   onOpenFile: () => void;
   onSaveFile: () => void;
   onToggleMode: () => void;
@@ -47,6 +58,8 @@ export function Toolbar({
   isOutlineOpen,
   isSearchOpen,
   themePreference,
+  zoom,
+  onChangeZoom,
   onOpenFile,
   onSaveFile,
   onToggleMode,
@@ -57,6 +70,37 @@ export function Toolbar({
   onOpenExport,
   exportMenuSlot,
 }: ToolbarProps) {
+  const [isZoomOpen, setIsZoomOpen] = useState(false);
+  const zoomPopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isZoomOpen) {
+      return;
+    }
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        zoomPopoverRef.current &&
+        !zoomPopoverRef.current.contains(event.target as Node)
+      ) {
+        setIsZoomOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsZoomOpen(false);
+      }
+    };
+
+    window.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isZoomOpen]);
+
   const renderThemeIcon = () => {
     if (themePreference === "light") {
       return <Sun size={16} aria-hidden="true" />;
@@ -156,6 +200,75 @@ export function Toolbar({
       <div className="toolbar-spacer" />
 
       <div className="toolbar-group">
+        <div ref={zoomPopoverRef} className="zoom-control">
+          <button
+            type="button"
+            className={`toolbar-btn zoom-trigger-btn${isZoomOpen ? " is-active" : ""}`}
+            onClick={() => setIsZoomOpen((prev) => !prev)}
+            aria-label={`Zoom: ${zoom}%`}
+            aria-expanded={isZoomOpen}
+            aria-haspopup="dialog"
+            title={`Zoom: ${zoom}% (Ctrl+/-/0)`}
+          >
+            <ZoomIn size={16} aria-hidden="true" />
+            <span className="zoom-trigger-value">{zoom}%</span>
+          </button>
+
+          {isZoomOpen && (
+            <div
+              className="zoom-popover"
+              role="dialog"
+              aria-label="Zoom controls"
+            >
+              <button
+                type="button"
+                className="zoom-popover-btn"
+                onClick={() => onChangeZoom(clampZoom(zoom - ZOOM_STEP))}
+                disabled={zoom <= ZOOM_MIN}
+                aria-label="Zoom out"
+                title="Zoom out (Ctrl+-)"
+              >
+                <Minus size={14} aria-hidden="true" />
+              </button>
+
+              <input
+                type="range"
+                className="zoom-slider"
+                min={ZOOM_MIN}
+                max={ZOOM_MAX}
+                step={5}
+                value={zoom}
+                onChange={(event) =>
+                  onChangeZoom(clampZoom(Number(event.target.value)))
+                }
+                aria-label="Zoom level"
+              />
+
+              <button
+                type="button"
+                className="zoom-popover-btn"
+                onClick={() => onChangeZoom(clampZoom(zoom + ZOOM_STEP))}
+                disabled={zoom >= ZOOM_MAX}
+                aria-label="Zoom in"
+                title="Zoom in (Ctrl++)"
+              >
+                <Plus size={14} aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                className="zoom-reset-btn"
+                onClick={() => onChangeZoom(100)}
+                disabled={zoom === 100}
+                aria-label="Reset zoom to 100%"
+                title="Reset zoom (Ctrl+0)"
+              >
+                100%
+              </button>
+            </div>
+          )}
+        </div>
+
         {exportMenuSlot ?? (
           <button
             type="button"

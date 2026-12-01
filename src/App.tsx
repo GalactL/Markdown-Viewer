@@ -41,7 +41,9 @@ import { buildStandaloneHtml } from "./export/htmlExport.ts";
 import { resolveExternalChange } from "./state/liveReload.ts";
 import {
   DEFAULT_SETTINGS,
+  ZOOM_STEP,
   applySettingsToDocument,
+  clampZoom,
   loadSettings,
   saveSettings,
   type AppSettings,
@@ -183,6 +185,50 @@ const exportMenuItemStyle: CSSProperties = {
   textAlign: "left",
   cursor: "pointer",
 };
+
+export function scheduleTauriWindowShow(
+  showWindow: () => Promise<void>,
+  fallbackMs = 600,
+): () => void {
+  let shown = false;
+  let rafId = 0;
+  let timerId: ReturnType<typeof setTimeout> | undefined;
+
+  const reveal = () => {
+    if (shown) {
+      return;
+    }
+    shown = true;
+    if (timerId !== undefined) {
+      clearTimeout(timerId);
+      timerId = undefined;
+    }
+    if (rafId !== 0) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    void showWindow().catch(() => {
+      // Ignore if window show is unavailable
+    });
+  };
+
+  rafId = requestAnimationFrame(() => {
+    rafId = 0;
+    reveal();
+  });
+  timerId = setTimeout(reveal, fallbackMs);
+
+  return () => {
+    if (rafId !== 0) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    if (timerId !== undefined) {
+      clearTimeout(timerId);
+      timerId = undefined;
+    }
+  };
+}
 
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -368,7 +414,6 @@ export function App({
   // Apply settings (typography, layout, zoom) and persist to localStorage
   useEffect(() => {
     applySettingsToDocument(settings);
-    document.documentElement.style.fontSize = `${settings.zoom}%`;
     document.documentElement.style.setProperty(
       "--app-zoom",
       String(settings.zoom / 100),
@@ -661,6 +706,14 @@ export function App({
     };
   }, [openMarkdownPath]);
 
+  // Reveal Tauri window after first frame (with 600ms fallback) to avoid white flash
+  useEffect(() => {
+    if (!isTauriRuntime()) {
+      return;
+    }
+    return scheduleTauriWindowShow(() => getCurrentWindow().show());
+  }, []);
+
   // Guard window close in Tauri when any tab has unsaved changes
   useEffect(() => {
     if (!isTauriRuntime()) {
@@ -854,6 +907,13 @@ export function App({
           : prev.theme === "dark"
             ? "system"
             : "light",
+    }));
+  }, []);
+
+  const handleChangeZoom = useCallback((nextZoom: number) => {
+    setSettings((prev) => ({
+      ...prev,
+      zoom: clampZoom(nextZoom),
     }));
   }, []);
 
@@ -1060,25 +1120,25 @@ export function App({
         return;
       }
 
-      if (key === "=" || key === "+") {
+      if (key === "=" || key === "+" || event.code === "NumpadAdd") {
         event.preventDefault();
         setSettings((prev) => ({
           ...prev,
-          zoom: Math.min(150, Math.max(75, prev.zoom + 10)),
+          zoom: clampZoom(prev.zoom + ZOOM_STEP),
         }));
         return;
       }
 
-      if (key === "-" || key === "_") {
+      if (key === "-" || key === "_" || event.code === "NumpadSubtract") {
         event.preventDefault();
         setSettings((prev) => ({
           ...prev,
-          zoom: Math.min(150, Math.max(75, prev.zoom - 10)),
+          zoom: clampZoom(prev.zoom - ZOOM_STEP),
         }));
         return;
       }
 
-      if (key === "0") {
+      if (key === "0" || event.code === "Numpad0") {
         event.preventDefault();
         setSettings((prev) => ({
           ...prev,
@@ -1126,6 +1186,36 @@ export function App({
     handleSettingsClick,
     toggleMode,
   ]);
+
+  // Ctrl/Cmd + Mouse Wheel zoom scoped to the document stage
+  useEffect(() => {
+    const handleWheel = (event: WheelEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) {
+        return;
+      }
+      if (
+        !(event.target instanceof Element) ||
+        !event.target.closest(".document-stage")
+      ) {
+        return;
+      }
+      event.preventDefault();
+      if (event.deltaY < 0) {
+        setSettings((prev) => ({
+          ...prev,
+          zoom: clampZoom(prev.zoom + ZOOM_STEP),
+        }));
+      } else if (event.deltaY > 0) {
+        setSettings((prev) => ({
+          ...prev,
+          zoom: clampZoom(prev.zoom - ZOOM_STEP),
+        }));
+      }
+    };
+
+    window.addEventListener("wheel", handleWheel, { passive: false });
+    return () => window.removeEventListener("wheel", handleWheel);
+  }, []);
 
   // HTML5 Drag & Drop fallback handlers
   const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
@@ -1242,6 +1332,8 @@ export function App({
         isOutlineOpen={isOutlineOpen && activeTab !== null}
         isSearchOpen={isSearchOpen && activeTab !== null}
         themePreference={themePreference}
+        zoom={settings.zoom}
+        onChangeZoom={handleChangeZoom}
         onOpenFile={() => void handleOpenFilePicker()}
         onSaveFile={() => void handleSaveTab(activeTab)}
         onToggleMode={() => {
