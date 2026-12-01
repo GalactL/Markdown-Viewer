@@ -122,6 +122,50 @@ const exportMenuItemStyle: CSSProperties = {
   cursor: "pointer",
 };
 
+export function scheduleTauriWindowShow(
+  showWindow: () => Promise<void>,
+  fallbackMs = 600,
+): () => void {
+  let shown = false;
+  let rafId = 0;
+  let timerId: ReturnType<typeof setTimeout> | undefined;
+
+  const reveal = () => {
+    if (shown) {
+      return;
+    }
+    shown = true;
+    if (timerId !== undefined) {
+      clearTimeout(timerId);
+      timerId = undefined;
+    }
+    if (rafId !== 0) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    void showWindow().catch(() => {
+      // Ignore if window show is unavailable
+    });
+  };
+
+  rafId = requestAnimationFrame(() => {
+    rafId = 0;
+    reveal();
+  });
+  timerId = setTimeout(reveal, fallbackMs);
+
+  return () => {
+    if (rafId !== 0) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    if (timerId !== undefined) {
+      clearTimeout(timerId);
+      timerId = undefined;
+    }
+  };
+}
+
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
@@ -592,6 +636,14 @@ export function App({
       unlisten?.();
     };
   }, [openMarkdownPath]);
+
+  // Reveal Tauri window after first frame (with 600ms fallback) to avoid white flash
+  useEffect(() => {
+    if (!isTauriRuntime()) {
+      return;
+    }
+    return scheduleTauriWindowShow(() => getCurrentWindow().show());
+  }, []);
 
   // Guard window close in Tauri when any tab has unsaved changes
   useEffect(() => {

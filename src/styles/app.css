@@ -41,6 +41,37 @@ textarea:focus-visible,
   outline-offset: 2px;
 }
 
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-slide-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ui-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 /* Shell Layout */
 .app-shell {
   position: relative;
@@ -50,6 +81,7 @@ textarea:focus-visible,
   width: 100vw;
   background-color: var(--bg-primary);
   color: var(--text-primary);
+  animation: ui-fade-in 180ms ease-out;
 }
 
 /* Toolbar */
@@ -161,6 +193,7 @@ textarea:focus-visible,
   background-color: var(--bg-elevated);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
   white-space: nowrap;
+  animation: ui-slide-in-up 180ms ease-out;
 }
 
 .zoom-popover-btn {
@@ -352,6 +385,7 @@ textarea:focus-visible,
   border-right: 1px solid var(--border-color);
   flex-shrink: 0;
   overflow: hidden;
+  animation: ui-slide-in-left 180ms ease-out;
 }
 
 .outline-header {
@@ -944,5 +978,27 @@ textarea:focus-visible,
   .split-editor-slot {
     border-right: none;
     border-bottom: 1px solid var(--border-color);
+  }
+}
+
+.modal-backdrop,
+.settings-backdrop {
+  animation: ui-fade-in 180ms ease-out;
+}
+
+.modal-card,
+.settings-modal {
+  animation: ui-slide-in-up 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell,
+  .zoom-popover,
+  .outline-sidebar,
+  .modal-backdrop,
+  .settings-backdrop,
+  .modal-card,
+  .settings-modal {
+    animation: none;
   }
 }
