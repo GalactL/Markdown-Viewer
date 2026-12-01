@@ -1,6 +1,21 @@
+import { useMemo } from "react";
 import { Download, ExternalLink, RefreshCw, X } from "lucide-react";
+import { unified } from "unified";
+import remarkParse from "remark-parse";
+import remarkGfm from "remark-gfm";
+import remarkRehype from "remark-rehype";
+import rehypeSanitize from "rehype-sanitize";
+import rehypeStringify from "rehype-stringify";
+import { sanitizeSchema } from "../markdown/sanitize.ts";
 import { formatUpdateVersion } from "../state/updater.ts";
 import { getTranslations, type ResolvedLanguage } from "../i18n/translations.ts";
+
+const patchNotesProcessor = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkRehype)
+  .use(rehypeSanitize, sanitizeSchema)
+  .use(rehypeStringify);
 
 export interface UpdatePromptProps {
   version: string;
@@ -30,6 +45,13 @@ export function UpdatePrompt({
   const t = getTranslations(language).updatePrompt;
   const displayVersion = formatUpdateVersion(version);
   const trimmedBody = body?.trim() ?? "";
+  const renderedNotes = useMemo(
+    () =>
+      trimmedBody.length > 0
+        ? String(patchNotesProcessor.processSync(trimmedBody))
+        : "",
+    [trimmedBody],
+  );
 
   return (
     <aside
@@ -54,9 +76,14 @@ export function UpdatePrompt({
         </button>
       </div>
 
-      <div className="update-prompt-notes">
-        {trimmedBody.length > 0 ? trimmedBody : t.noReleaseNotes}
-      </div>
+      {trimmedBody.length > 0 ? (
+        <div
+          className="update-prompt-notes markdown-body"
+          dangerouslySetInnerHTML={{ __html: renderedNotes }}
+        />
+      ) : (
+        <div className="update-prompt-notes">{t.noReleaseNotes}</div>
+      )}
 
       {errorMessage && (
         <p className="update-prompt-error" role="alert">

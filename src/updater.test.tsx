@@ -226,6 +226,23 @@ describe("UpdatePrompt component", () => {
     expect(container.textContent).toContain("Update available: v0.3.0");
     expect(container.textContent).toContain("Added in-app auto-updater.");
 
+    const mdContainer = mount(
+      <UpdatePrompt
+        version="0.4.0"
+        body={"### Highlights\n- **Bold** fix"}
+        isSelfUpdatable={true}
+        onUpdateAndRestart={onUpdateAndRestart}
+        onDownloadUpdate={onDownloadUpdate}
+        onLater={onLater}
+        onSkipVersion={onSkipVersion}
+      />,
+    );
+    const notes = mdContainer.querySelector(".update-prompt-notes");
+    expect(notes?.querySelector("h3")?.textContent).toBe("Highlights");
+    expect(notes?.querySelector("strong")?.textContent).toBe("Bold");
+    expect(notes?.textContent).not.toContain("###");
+    expect(notes?.textContent).not.toContain("**");
+
     const updateBtn = findButton(container, "Update & Restart");
     expect(updateBtn).toBeTruthy();
     expect(findButton(container, "Download update")).toBeUndefined();
