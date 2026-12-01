@@ -7,6 +7,7 @@ import {
   ListTree,
   Minus,
   Moon,
+  PenLine,
   Plus,
   Save,
   Search,
@@ -37,7 +38,8 @@ export interface ToolbarProps {
   onChangeZoom: (zoom: number) => void;
   onOpenFile: () => void;
   onSaveFile: () => void;
-  onToggleMode: () => void;
+  onSelectMode?: (mode: TabMode) => void;
+  onToggleMode?: () => void;
   onToggleOutline: () => void;
   onToggleSearch: () => void;
   onToggleTheme?: () => void;
@@ -63,6 +65,7 @@ export function Toolbar({
   onChangeZoom,
   onOpenFile,
   onSaveFile,
+  onSelectMode,
   onToggleMode,
   onToggleOutline,
   onToggleSearch,
@@ -106,6 +109,14 @@ export function Toolbar({
   const handleThemeToggle = onToggleTheme ?? onCycleTheme;
   const themeLabel = THEME_LABELS[resolvedTheme];
 
+  const handleModeClick = (nextMode: TabMode) => {
+    if (onSelectMode) {
+      onSelectMode(nextMode);
+    } else if (nextMode !== mode) {
+      onToggleMode?.();
+    }
+  };
+
   const renderThemeIcon = () => {
     if (resolvedTheme === "dark") {
       return <Sun size={16} aria-hidden="true" />;
@@ -145,32 +156,50 @@ export function Toolbar({
       <div className="toolbar-divider" aria-hidden="true" />
 
       <div className="toolbar-group">
-        <button
-          type="button"
-          className={`toolbar-btn${mode === "split" ? " is-active" : ""}`}
-          onClick={onToggleMode}
-          disabled={!hasActiveTab}
-          aria-pressed={mode === "split"}
-          aria-label={
-            mode === "reader"
-              ? "Switch to Split Edit mode (Ctrl+E)"
-              : "Switch to Reader mode (Ctrl+E)"
-          }
-          title={
-            mode === "reader"
-              ? "Switch to Split mode (Ctrl+E)"
-              : "Switch to Reader mode (Ctrl+E)"
-          }
+        <div
+          className="toolbar-mode-group"
+          role="group"
+          aria-label="View mode"
         >
-          {mode === "reader" ? (
-            <Columns2 size={16} aria-hidden="true" />
-          ) : (
-            <BookOpen size={16} aria-hidden="true" />
-          )}
-          <span className="toolbar-label">
-            {mode === "reader" ? "Split" : "Reader"}
-          </span>
-        </button>
+          <button
+            type="button"
+            className={`toolbar-mode-btn${mode === "reader" ? " is-active" : ""}`}
+            onClick={() => handleModeClick("reader")}
+            disabled={!hasActiveTab}
+            aria-pressed={mode === "reader"}
+            aria-label="Reader mode"
+            title="Reader mode (Ctrl+E to cycle)"
+          >
+            <BookOpen size={15} aria-hidden="true" />
+            <span className="toolbar-label">Reader</span>
+          </button>
+
+          <button
+            type="button"
+            className={`toolbar-mode-btn${mode === "rich" ? " is-active" : ""}`}
+            onClick={() => handleModeClick("rich")}
+            disabled={!hasActiveTab}
+            aria-pressed={mode === "rich"}
+            aria-label="Rich edit mode"
+            title="Rich WYSIWYG edit mode (Ctrl+E to cycle)"
+          >
+            <PenLine size={15} aria-hidden="true" />
+            <span className="toolbar-label">Rich</span>
+          </button>
+
+          <button
+            type="button"
+            className={`toolbar-mode-btn${mode === "split" ? " is-active" : ""}`}
+            onClick={() => handleModeClick("split")}
+            disabled={!hasActiveTab}
+            aria-pressed={mode === "split"}
+            aria-label="Split edit mode"
+            title="Split Markdown & preview mode (Ctrl+E to cycle)"
+          >
+            <Columns2 size={15} aria-hidden="true" />
+            <span className="toolbar-label">Split</span>
+          </button>
+        </div>
 
         <button
           type="button"

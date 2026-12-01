@@ -52,6 +52,7 @@ import { useTabsStore, type TabItem } from "./state/tabs.ts";
 import { ConflictBanner } from "./components/ConflictBanner.tsx";
 import { OutlineSidebar } from "./components/OutlineSidebar.tsx";
 import { ReaderView } from "./components/ReaderView.tsx";
+import { RichEditor } from "./components/RichEditor.tsx";
 import { SearchBar } from "./components/SearchBar.tsx";
 import { SettingsModal } from "./components/SettingsModal.tsx";
 import { SplitEditor } from "./components/SplitEditor.tsx";
@@ -335,7 +336,8 @@ export function App({
     selectTab,
     updateContent,
     markSaved,
-    toggleMode,
+    setMode,
+    cycleMode,
     updateScrollTop,
     removeRecent,
     clearRecent,
@@ -1147,7 +1149,7 @@ export function App({
       if (key === "e") {
         event.preventDefault();
         if (activeTab) {
-          toggleMode(activeTab.id);
+          cycleMode(activeTab.id);
         }
         return;
       }
@@ -1181,7 +1183,7 @@ export function App({
     handleRequestCloseTab,
     handleSaveTab,
     handleSettingsClick,
-    toggleMode,
+    cycleMode,
   ]);
 
   // Ctrl/Cmd + Mouse Wheel zoom scoped to the document stage
@@ -1334,9 +1336,14 @@ export function App({
         onChangeZoom={handleChangeZoom}
         onOpenFile={() => void handleOpenFilePicker()}
         onSaveFile={() => void handleSaveTab(activeTab)}
+        onSelectMode={(nextMode) => {
+          if (activeTab) {
+            setMode(activeTab.id, nextMode);
+          }
+        }}
         onToggleMode={() => {
           if (activeTab) {
-            toggleMode(activeTab.id);
+            cycleMode(activeTab.id);
           }
         }}
         onToggleOutline={() => setIsOutlineOpen((prev) => !prev)}
@@ -1473,6 +1480,19 @@ export function App({
                       readerElement={readerViewElement}
                     />
                   )
+                ) : activeTab.mode === "rich" ? (
+                  <section
+                    className="rich-editor-pane"
+                    aria-label="Rich Markdown editor"
+                  >
+                    <RichEditor
+                      key={activeTab.id}
+                      content={activeTab.content}
+                      zoom={settings.zoom}
+                      onChange={(next) => updateContent(activeTab.id, next)}
+                      onSave={() => void handleSaveTab(activeTab)}
+                    />
+                  </section>
                 ) : (
                   <section
                     className="reader-pane"
