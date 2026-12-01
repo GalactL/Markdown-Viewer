@@ -14,14 +14,17 @@ import {
   type AppSettings,
   type DefaultModeSetting,
   type FontFamilySetting,
+  type LanguageSetting,
   type MaxWidthSetting,
   type TabSizeSetting,
   type ThemeSetting,
 } from "../state/settings.ts";
+import { getTranslations, type ResolvedLanguage } from "../i18n/translations.ts";
 
 export interface SettingsModalProps {
   isOpen: boolean;
   settings: AppSettings;
+  language?: ResolvedLanguage;
   onChange: (nextSettings: AppSettings) => void;
   onClose: () => void;
   onReset?: () => void;
@@ -39,10 +42,10 @@ interface SettingsTabDef {
   label: string;
 }
 
-const SETTINGS_TABS: readonly SettingsTabDef[] = [
-  { id: "appearance", label: "Appearance" },
-  { id: "behavior", label: "Behavior" },
-  { id: "editor", label: "Editor" },
+const SETTINGS_TAB_IDS: readonly SettingsTabId[] = [
+  "appearance",
+  "behavior",
+  "editor",
 ];
 
 interface SegmentedOption<T extends string | number> {
@@ -115,27 +118,10 @@ function ToggleSwitch({
   );
 }
 
-const THEME_OPTIONS: readonly SegmentedOption<ThemeSetting>[] = [
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-  { value: "system", label: "System" },
-];
-
-const FONT_FAMILY_OPTIONS: readonly SegmentedOption<FontFamilySetting>[] = [
-  { value: "sans", label: "Sans" },
-  { value: "serif", label: "Serif" },
-  { value: "mono", label: "Mono" },
-];
-
 const MAX_WIDTH_OPTIONS: readonly SegmentedOption<MaxWidthSetting>[] = [
   { value: "720px", label: "720px" },
   { value: "900px", label: "900px" },
   { value: "100%", label: "100%" },
-];
-
-const DEFAULT_MODE_OPTIONS: readonly SegmentedOption<DefaultModeSetting>[] = [
-  { value: "reader", label: "Reader" },
-  { value: "split", label: "Split" },
 ];
 
 const TAB_SIZE_OPTIONS: readonly SegmentedOption<TabSizeSetting>[] = [
@@ -146,6 +132,7 @@ const TAB_SIZE_OPTIONS: readonly SegmentedOption<TabSizeSetting>[] = [
 export function SettingsModal({
   isOpen,
   settings,
+  language,
   onChange,
   onClose,
   onReset,
@@ -158,6 +145,37 @@ export function SettingsModal({
   const idPrefix = useId();
   const titleId = `${idPrefix}-settings-title`;
   const [activeTab, setActiveTab] = useState<SettingsTabId>("appearance");
+  const resolvedLang: ResolvedLanguage =
+    language ?? (settings.language === "fr" ? "fr" : "en");
+  const t = getTranslations(resolvedLang).settings;
+
+  const settingsTabs: readonly SettingsTabDef[] = SETTINGS_TAB_IDS.map((id) => ({
+    id,
+    label: t.tabs[id],
+  }));
+
+  const themeOptions: readonly SegmentedOption<ThemeSetting>[] = [
+    { value: "light", label: t.themeOptions.light },
+    { value: "dark", label: t.themeOptions.dark },
+    { value: "system", label: t.themeOptions.system },
+  ];
+
+  const fontFamilyOptions: readonly SegmentedOption<FontFamilySetting>[] = [
+    { value: "sans", label: t.fontFamilyOptions.sans },
+    { value: "serif", label: t.fontFamilyOptions.serif },
+    { value: "mono", label: t.fontFamilyOptions.mono },
+  ];
+
+  const defaultModeOptions: readonly SegmentedOption<DefaultModeSetting>[] = [
+    { value: "reader", label: t.defaultModeOptions.reader },
+    { value: "split", label: t.defaultModeOptions.split },
+  ];
+
+  const languageOptions: readonly SegmentedOption<LanguageSetting>[] = [
+    { value: "system", label: t.languageOptions.system },
+    { value: "en", label: t.languageOptions.en },
+    { value: "fr", label: t.languageOptions.fr },
+  ];
 
   useEffect(() => {
     if (!isOpen) {
@@ -203,18 +221,18 @@ export function SettingsModal({
   ) => {
     let nextIndex: number | null = null;
     if (event.key === "ArrowRight") {
-      nextIndex = (index + 1) % SETTINGS_TABS.length;
+      nextIndex = (index + 1) % settingsTabs.length;
     } else if (event.key === "ArrowLeft") {
-      nextIndex = (index - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length;
+      nextIndex = (index - 1 + settingsTabs.length) % settingsTabs.length;
     } else if (event.key === "Home") {
       nextIndex = 0;
     } else if (event.key === "End") {
-      nextIndex = SETTINGS_TABS.length - 1;
+      nextIndex = settingsTabs.length - 1;
     }
 
     if (nextIndex !== null) {
       event.preventDefault();
-      const nextTab = SETTINGS_TABS[nextIndex];
+      const nextTab = settingsTabs[nextIndex];
       setActiveTab(nextTab.id);
       const nextEl = document.getElementById(`${idPrefix}-tab-${nextTab.id}`);
       nextEl?.focus();
@@ -235,14 +253,14 @@ export function SettingsModal({
       <div className="settings-modal">
         <div className="settings-header">
           <h2 id={titleId} className="settings-title">
-            Settings
+            {t.title}
           </h2>
           <button
             type="button"
             className="settings-close-btn"
             onClick={onClose}
-            aria-label="Close settings"
-            title="Close (Esc)"
+            aria-label={t.closeAria}
+            title={t.closeTitle}
           >
             <X size={18} aria-hidden="true" />
           </button>
@@ -251,9 +269,9 @@ export function SettingsModal({
         <div
           className="settings-tabs"
           role="tablist"
-          aria-label="Settings categories"
+          aria-label={t.categoriesAria}
         >
-          {SETTINGS_TABS.map((tab, index) => {
+          {settingsTabs.map((tab, index) => {
             const isSelected = tab.id === activeTab;
             return (
               <button
@@ -288,16 +306,14 @@ export function SettingsModal({
                     id={`${idPrefix}-theme-label`}
                     className="settings-row-label"
                   >
-                    Theme
+                    {t.theme}
                   </span>
-                  <span className="settings-row-hint">
-                    Choose a color theme or follow your OS preference.
-                  </span>
+                  <span className="settings-row-hint">{t.themeHint}</span>
                 </div>
                 <SegmentedControl
                   labelledBy={`${idPrefix}-theme-label`}
                   value={settings.theme}
-                  options={THEME_OPTIONS}
+                  options={themeOptions}
                   onChange={(theme) => update({ theme })}
                 />
               </div>
@@ -308,16 +324,14 @@ export function SettingsModal({
                     id={`${idPrefix}-font-family-label`}
                     className="settings-row-label"
                   >
-                    Font Family
+                    {t.fontFamily}
                   </span>
-                  <span className="settings-row-hint">
-                    Typeface used for reading Markdown documents.
-                  </span>
+                  <span className="settings-row-hint">{t.fontFamilyHint}</span>
                 </div>
                 <SegmentedControl
                   labelledBy={`${idPrefix}-font-family-label`}
                   value={settings.fontFamily}
-                  options={FONT_FAMILY_OPTIONS}
+                  options={fontFamilyOptions}
                   onChange={(fontFamily) => update({ fontFamily })}
                 />
               </div>
@@ -328,11 +342,9 @@ export function SettingsModal({
                     htmlFor={`${idPrefix}-font-size`}
                     className="settings-row-label"
                   >
-                    Font Size
+                    {t.fontSize}
                   </label>
-                  <span className="settings-row-hint">
-                    Base text size for rendered Markdown.
-                  </span>
+                  <span className="settings-row-hint">{t.fontSizeHint}</span>
                 </div>
                 <div className="settings-range">
                   <input
@@ -359,11 +371,9 @@ export function SettingsModal({
                     htmlFor={`${idPrefix}-line-height`}
                     className="settings-row-label"
                   >
-                    Line Height
+                    {t.lineHeight}
                   </label>
-                  <span className="settings-row-hint">
-                    Vertical spacing between lines of prose.
-                  </span>
+                  <span className="settings-row-hint">{t.lineHeightHint}</span>
                 </div>
                 <div className="settings-range">
                   <input
@@ -390,11 +400,9 @@ export function SettingsModal({
                     id={`${idPrefix}-max-width-label`}
                     className="settings-row-label"
                   >
-                    Max Width
+                    {t.maxWidth}
                   </span>
-                  <span className="settings-row-hint">
-                    Maximum horizontal measure of the document column.
-                  </span>
+                  <span className="settings-row-hint">{t.maxWidthHint}</span>
                 </div>
                 <SegmentedControl
                   labelledBy={`${idPrefix}-max-width-label`}
@@ -410,10 +418,10 @@ export function SettingsModal({
                     htmlFor={`${idPrefix}-zoom`}
                     className="settings-row-label"
                   >
-                    Zoom
+                    {t.zoom}
                   </label>
                   <span className="settings-row-hint">
-                    Scale document view ({ZOOM_MIN}% to {ZOOM_MAX}%).
+                    {t.zoomHint(ZOOM_MIN, ZOOM_MAX)}
                   </span>
                 </div>
                 <div className="settings-range">
@@ -440,19 +448,35 @@ export function SettingsModal({
               <div className="settings-row">
                 <div className="settings-row-info">
                   <span
+                    id={`${idPrefix}-language-label`}
+                    className="settings-row-label"
+                  >
+                    {t.language}
+                  </span>
+                  <span className="settings-row-hint">{t.languageHint}</span>
+                </div>
+                <SegmentedControl
+                  labelledBy={`${idPrefix}-language-label`}
+                  value={settings.language}
+                  options={languageOptions}
+                  onChange={(nextLanguage) => update({ language: nextLanguage })}
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span
                     id={`${idPrefix}-default-mode-label`}
                     className="settings-row-label"
                   >
-                    Default Mode
+                    {t.defaultMode}
                   </span>
-                  <span className="settings-row-hint">
-                    Initial view mode when opening a file.
-                  </span>
+                  <span className="settings-row-hint">{t.defaultModeHint}</span>
                 </div>
                 <SegmentedControl
                   labelledBy={`${idPrefix}-default-mode-label`}
                   value={settings.defaultMode}
-                  options={DEFAULT_MODE_OPTIONS}
+                  options={defaultModeOptions}
                   onChange={(defaultMode) => update({ defaultMode })}
                 />
               </div>
@@ -464,11 +488,9 @@ export function SettingsModal({
                     htmlFor={`${idPrefix}-live-reload`}
                     className="settings-row-label"
                   >
-                    Live Reload
+                    {t.liveReload}
                   </label>
-                  <span className="settings-row-hint">
-                    Automatically refresh when the file changes on disk.
-                  </span>
+                  <span className="settings-row-hint">{t.liveReloadHint}</span>
                 </div>
                 <ToggleSwitch
                   id={`${idPrefix}-live-reload`}
@@ -485,11 +507,9 @@ export function SettingsModal({
                     htmlFor={`${idPrefix}-restore-tabs`}
                     className="settings-row-label"
                   >
-                    Restore Tabs
+                    {t.restoreTabs}
                   </label>
-                  <span className="settings-row-hint">
-                    Reopen previously open files on startup.
-                  </span>
+                  <span className="settings-row-hint">{t.restoreTabsHint}</span>
                 </div>
                 <ToggleSwitch
                   id={`${idPrefix}-restore-tabs`}
@@ -506,10 +526,10 @@ export function SettingsModal({
                     htmlFor={`${idPrefix}-open-external-links`}
                     className="settings-row-label"
                   >
-                    Open External Links
+                    {t.openExternalLinks}
                   </label>
                   <span className="settings-row-hint">
-                    Open http/https links in your default browser.
+                    {t.openExternalLinksHint}
                   </span>
                 </div>
                 <ToggleSwitch
@@ -529,10 +549,10 @@ export function SettingsModal({
                     htmlFor={`${idPrefix}-check-updates`}
                     className="settings-row-label"
                   >
-                    Check for updates on startup
+                    {t.checkUpdatesOnStartup}
                   </label>
                   <span className="settings-row-hint">
-                    Automatically check for new versions when launching the app.
+                    {t.checkUpdatesOnStartupHint}
                   </span>
                 </div>
                 <ToggleSwitch
@@ -547,10 +567,8 @@ export function SettingsModal({
 
               <div className="settings-row">
                 <div className="settings-row-info">
-                  <span className="settings-row-label">Updates</span>
-                  <span className="settings-row-hint">
-                    Check GitHub Releases for a newer version.
-                  </span>
+                  <span className="settings-row-label">{t.updates}</span>
+                  <span className="settings-row-hint">{t.updatesHint}</span>
                   {updateCheckStatus && (
                     <span
                       className="settings-update-status"
@@ -568,7 +586,7 @@ export function SettingsModal({
                       className="btn-secondary settings-update-btn"
                       onClick={onOpenUpdatePrompt}
                     >
-                      View patch notes
+                      {t.viewPatchNotes}
                     </button>
                   )}
                   <button
@@ -577,7 +595,7 @@ export function SettingsModal({
                     disabled={isCheckingForUpdates}
                     onClick={() => onCheckForUpdates?.()}
                   >
-                    Check for updates
+                    {t.checkForUpdates}
                   </button>
                 </div>
               </div>
@@ -593,11 +611,9 @@ export function SettingsModal({
                     htmlFor={`${idPrefix}-line-numbers`}
                     className="settings-row-label"
                   >
-                    Line Numbers
+                    {t.lineNumbers}
                   </label>
-                  <span className="settings-row-hint">
-                    Show line numbers in the split editor gutter.
-                  </span>
+                  <span className="settings-row-hint">{t.lineNumbersHint}</span>
                 </div>
                 <ToggleSwitch
                   id={`${idPrefix}-line-numbers`}
@@ -614,11 +630,9 @@ export function SettingsModal({
                     htmlFor={`${idPrefix}-word-wrap`}
                     className="settings-row-label"
                   >
-                    Word Wrap
+                    {t.wordWrap}
                   </label>
-                  <span className="settings-row-hint">
-                    Wrap long lines inside the Markdown editor.
-                  </span>
+                  <span className="settings-row-hint">{t.wordWrapHint}</span>
                 </div>
                 <ToggleSwitch
                   id={`${idPrefix}-word-wrap`}
@@ -634,11 +648,9 @@ export function SettingsModal({
                     id={`${idPrefix}-tab-size-label`}
                     className="settings-row-label"
                   >
-                    Tab Size
+                    {t.tabSize}
                   </span>
-                  <span className="settings-row-hint">
-                    Number of spaces inserted per indentation level.
-                  </span>
+                  <span className="settings-row-hint">{t.tabSizeHint}</span>
                 </div>
                 <SegmentedControl
                   labelledBy={`${idPrefix}-tab-size-label`}
@@ -655,11 +667,9 @@ export function SettingsModal({
                     htmlFor={`${idPrefix}-auto-save`}
                     className="settings-row-label"
                   >
-                    Auto-save
+                    {t.autoSave}
                   </label>
-                  <span className="settings-row-hint">
-                    Automatically save edits after a brief pause.
-                  </span>
+                  <span className="settings-row-hint">{t.autoSaveHint}</span>
                 </div>
                 <ToggleSwitch
                   id={`${idPrefix}-auto-save`}
@@ -679,11 +689,11 @@ export function SettingsModal({
             onClick={handleReset}
           >
             <RotateCcw size={15} aria-hidden="true" />
-            <span>Reset to defaults</span>
+            <span>{t.resetToDefaults}</span>
           </button>
 
           <button type="button" className="btn-primary" onClick={onClose}>
-            Done
+            {t.done}
           </button>
         </div>
       </div>

@@ -1,9 +1,11 @@
 import { FileText, X } from "lucide-react";
 import type { TabItem } from "../state/tabs.ts";
+import { getTranslations, type ResolvedLanguage } from "../i18n/translations.ts";
 
 export interface TabBarProps {
   tabs: TabItem[];
   activeTabId: string | null;
+  language?: ResolvedLanguage;
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
   onTabContextMenu?: (tab: TabItem, position: { x: number; y: number }) => void;
@@ -12,6 +14,7 @@ export interface TabBarProps {
 export function TabBar({
   tabs,
   activeTabId,
+  language = "en",
   onSelectTab,
   onCloseTab,
   onTabContextMenu,
@@ -20,10 +23,13 @@ export function TabBar({
     return null;
   }
 
+  const t = getTranslations(language).tabBar;
+
   return (
-    <div className="tab-bar" role="tablist" aria-label="Open documents">
+    <div className="tab-bar" role="tablist" aria-label={t.tablistAria}>
       {tabs.map((tab) => {
         const isActive = tab.id === activeTabId;
+        const closeLabel = t.closeTab(tab.name);
         return (
           <div
             key={tab.id}
@@ -55,15 +61,15 @@ export function TabBar({
             {tab.isDirty && (
               <span
                 className="tab-dirty-dot"
-                title="Unsaved changes"
-                aria-label="Unsaved changes"
+                title={t.unsavedChanges}
+                aria-label={t.unsavedChanges}
               />
             )}
             <button
               type="button"
               className="tab-close-btn"
-              aria-label={`Close ${tab.name}`}
-              title={`Close ${tab.name}`}
+              aria-label={closeLabel}
+              title={closeLabel}
               onClick={(event) => {
                 event.stopPropagation();
                 onCloseTab(tab.id);

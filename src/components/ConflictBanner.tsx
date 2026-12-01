@@ -1,8 +1,10 @@
 import { AlertTriangle, RefreshCw, X } from "lucide-react";
+import { getTranslations, type ResolvedLanguage } from "../i18n/translations.ts";
 
 export interface ConflictBannerProps {
   /** Optional file name to display in the conflict message. */
   fileName?: string;
+  language?: ResolvedLanguage;
   /** Called when the user chooses to discard local edits and reload from disk. */
   onReload: () => void;
   /** Called when the user chooses to keep their unsaved edits and dismiss the banner. */
@@ -11,9 +13,11 @@ export interface ConflictBannerProps {
 
 export function ConflictBanner({
   fileName,
+  language = "en",
   onReload,
   onDismiss,
 }: ConflictBannerProps) {
+  const t = getTranslations(language).conflict;
   return (
     <div
       className="conflict-banner"
@@ -51,11 +55,10 @@ export function ConflictBanner({
         <span>
           {fileName ? (
             <>
-              <strong>{fileName}</strong> changed on disk while you have unsaved
-              edits.
+              <strong>{fileName}</strong> {t.changedSuffix}
             </>
           ) : (
-            "This file changed on disk while you have unsaved edits."
+            t.changedGeneric
           )}
         </span>
       </div>
@@ -80,7 +83,7 @@ export function ConflictBanner({
           }}
         >
           <RefreshCw size={13} aria-hidden="true" />
-          <span>Reload from disk</span>
+          <span>{t.reloadFromDisk}</span>
         </button>
 
         <button
@@ -95,7 +98,7 @@ export function ConflictBanner({
           }}
         >
           <X size={13} aria-hidden="true" />
-          <span>Keep my edits</span>
+          <span>{t.keepMyEdits}</span>
         </button>
       </div>
     </div>

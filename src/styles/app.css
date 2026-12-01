@@ -538,6 +538,8 @@ textarea:focus-visible,
 
 .reader-scroll-container {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: auto;
   padding: 2rem 2.25rem 4rem;
@@ -1008,12 +1010,13 @@ textarea:focus-visible,
 .settings-tabs {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.25rem;
   padding: 0.5rem 1.25rem 0;
   background-color: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
-  overflow-x: auto;
+  overflow: visible;
 }
 
 .settings-tab {
@@ -1657,6 +1660,7 @@ label.settings-row-label {
 
 .rich-editor-scroll {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   overflow-x: auto;

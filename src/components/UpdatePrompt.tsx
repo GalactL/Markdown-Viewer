@@ -1,5 +1,6 @@
 import { Download, ExternalLink, RefreshCw, X } from "lucide-react";
 import { formatUpdateVersion } from "../state/updater.ts";
+import { getTranslations, type ResolvedLanguage } from "../i18n/translations.ts";
 
 export interface UpdatePromptProps {
   version: string;
@@ -7,6 +8,7 @@ export interface UpdatePromptProps {
   isSelfUpdatable: boolean;
   isInstalling?: boolean;
   errorMessage?: string | null;
+  language?: ResolvedLanguage;
   onUpdateAndRestart: () => void;
   onDownloadUpdate: () => void;
   onLater: () => void;
@@ -19,11 +21,13 @@ export function UpdatePrompt({
   isSelfUpdatable,
   isInstalling = false,
   errorMessage = null,
+  language = "en",
   onUpdateAndRestart,
   onDownloadUpdate,
   onLater,
   onSkipVersion,
 }: UpdatePromptProps) {
+  const t = getTranslations(language).updatePrompt;
   const displayVersion = formatUpdateVersion(version);
   const trimmedBody = body?.trim() ?? "";
 
@@ -31,29 +35,27 @@ export function UpdatePrompt({
     <aside
       className="update-prompt"
       role="region"
-      aria-label={`Update available ${displayVersion}`}
+      aria-label={t.regionAria(displayVersion)}
     >
       <div className="update-prompt-header">
         <div className="update-prompt-title-group">
           <Download size={16} className="update-prompt-icon" aria-hidden="true" />
-          <h2 className="update-prompt-title">
-            Update available: {displayVersion}
-          </h2>
+          <h2 className="update-prompt-title">{t.title(displayVersion)}</h2>
         </div>
         <button
           type="button"
           className="update-prompt-close-btn"
           onClick={onLater}
           disabled={isInstalling}
-          aria-label="Dismiss update notification"
-          title="Later"
+          aria-label={t.dismissAria}
+          title={t.later}
         >
           <X size={15} aria-hidden="true" />
         </button>
       </div>
 
       <div className="update-prompt-notes">
-        {trimmedBody.length > 0 ? trimmedBody : "No release notes provided."}
+        {trimmedBody.length > 0 ? trimmedBody : t.noReleaseNotes}
       </div>
 
       {errorMessage && (
@@ -71,7 +73,7 @@ export function UpdatePrompt({
             onClick={onUpdateAndRestart}
           >
             <RefreshCw size={14} aria-hidden="true" />
-            <span>{isInstalling ? "Installing…" : "Update & Restart"}</span>
+            <span>{isInstalling ? t.installing : t.updateAndRestart}</span>
           </button>
         ) : (
           <button
@@ -81,7 +83,7 @@ export function UpdatePrompt({
             onClick={onDownloadUpdate}
           >
             <ExternalLink size={14} aria-hidden="true" />
-            <span>Download update</span>
+            <span>{t.downloadUpdate}</span>
           </button>
         )}
 
@@ -91,7 +93,7 @@ export function UpdatePrompt({
           disabled={isInstalling}
           onClick={onLater}
         >
-          Later
+          {t.later}
         </button>
 
         <button
@@ -100,7 +102,7 @@ export function UpdatePrompt({
           disabled={isInstalling}
           onClick={onSkipVersion}
         >
-          Skip this version
+          {t.skipVersion}
         </button>
       </div>
     </aside>

@@ -23,6 +23,7 @@ import {
 } from "../state/settings.ts";
 import type { TabMode } from "../state/tabs.ts";
 import { formatUpdateVersion } from "../state/updater.ts";
+import { getTranslations, type ResolvedLanguage } from "../i18n/translations.ts";
 
 export type ThemePreference = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
@@ -36,6 +37,7 @@ export interface ToolbarProps {
   resolvedTheme: ResolvedTheme;
   themePreference?: ThemePreference;
   zoom: number;
+  language?: ResolvedLanguage;
   onChangeZoom: (zoom: number) => void;
   onOpenFile: () => void;
   onSaveFile: () => void;
@@ -52,11 +54,6 @@ export interface ToolbarProps {
   onOpenUpdatePrompt?: () => void;
 }
 
-const THEME_LABELS: Record<ResolvedTheme, string> = {
-  light: "Switch to Dark theme",
-  dark: "Switch to Light theme",
-};
-
 export function Toolbar({
   hasActiveTab,
   isDirty,
@@ -65,6 +62,7 @@ export function Toolbar({
   isSearchOpen,
   resolvedTheme,
   zoom,
+  language = "en",
   onChangeZoom,
   onOpenFile,
   onSaveFile,
@@ -80,6 +78,7 @@ export function Toolbar({
   availableUpdateVersion = null,
   onOpenUpdatePrompt,
 }: ToolbarProps) {
+  const t = getTranslations(language).toolbar;
   const [isZoomOpen, setIsZoomOpen] = useState(false);
   const zoomPopoverRef = useRef<HTMLDivElement>(null);
 
@@ -112,7 +111,8 @@ export function Toolbar({
   }, [isZoomOpen]);
 
   const handleThemeToggle = onToggleTheme ?? onCycleTheme;
-  const themeLabel = THEME_LABELS[resolvedTheme];
+  const themeLabel =
+    resolvedTheme === "light" ? t.switchToDark : t.switchToLight;
 
   const handleModeClick = (nextMode: TabMode) => {
     if (onSelectMode) {
@@ -129,18 +129,22 @@ export function Toolbar({
     return <Moon size={16} aria-hidden="true" />;
   };
 
+  const formattedUpdateVersion = availableUpdateVersion
+    ? formatUpdateVersion(availableUpdateVersion)
+    : null;
+
   return (
-    <header className="app-toolbar" role="toolbar" aria-label="Document actions">
+    <header className="app-toolbar" role="toolbar" aria-label={t.ariaLabel}>
       <div className="toolbar-group">
         <button
           type="button"
           className="toolbar-btn"
           onClick={onOpenFile}
-          aria-label="Open Markdown file (Ctrl+O)"
-          title="Open file (Ctrl+O)"
+          aria-label={t.openAria}
+          title={t.openTitle}
         >
           <FolderOpen size={16} aria-hidden="true" />
-          <span className="toolbar-label">Open</span>
+          <span className="toolbar-label">{t.open}</span>
         </button>
 
         {hasActiveTab && (
@@ -149,11 +153,11 @@ export function Toolbar({
             className={`toolbar-btn${isDirty ? " is-accent" : ""}`}
             onClick={onSaveFile}
             disabled={!isDirty}
-            aria-label="Save file (Ctrl+S)"
-            title={isDirty ? "Save changes (Ctrl+S)" : "No unsaved changes"}
+            aria-label={t.saveAria}
+            title={isDirty ? t.saveDirtyTitle : t.saveCleanTitle}
           >
             <Save size={16} aria-hidden="true" />
-            <span className="toolbar-label">Save</span>
+            <span className="toolbar-label">{t.save}</span>
           </button>
         )}
       </div>
@@ -164,7 +168,7 @@ export function Toolbar({
         <div
           className="toolbar-mode-group"
           role="group"
-          aria-label="View mode"
+          aria-label={t.viewModeGroupAria}
         >
           <button
             type="button"
@@ -172,11 +176,11 @@ export function Toolbar({
             onClick={() => handleModeClick("reader")}
             disabled={!hasActiveTab}
             aria-pressed={mode === "reader"}
-            aria-label="Reader mode"
-            title="Reader mode (Ctrl+E to cycle)"
+            aria-label={t.readerAria}
+            title={t.readerTitle}
           >
             <BookOpen size={15} aria-hidden="true" />
-            <span className="toolbar-label">Reader</span>
+            <span className="toolbar-label">{t.reader}</span>
           </button>
 
           <button
@@ -185,11 +189,11 @@ export function Toolbar({
             onClick={() => handleModeClick("rich")}
             disabled={!hasActiveTab}
             aria-pressed={mode === "rich"}
-            aria-label="Rich edit mode"
-            title="Rich WYSIWYG edit mode (Ctrl+E to cycle)"
+            aria-label={t.richAria}
+            title={t.richTitle}
           >
             <PenLine size={15} aria-hidden="true" />
-            <span className="toolbar-label">Rich</span>
+            <span className="toolbar-label">{t.rich}</span>
           </button>
 
           <button
@@ -198,11 +202,11 @@ export function Toolbar({
             onClick={() => handleModeClick("split")}
             disabled={!hasActiveTab}
             aria-pressed={mode === "split"}
-            aria-label="Split edit mode"
-            title="Split Markdown & preview mode (Ctrl+E to cycle)"
+            aria-label={t.splitAria}
+            title={t.splitTitle}
           >
             <Columns2 size={15} aria-hidden="true" />
-            <span className="toolbar-label">Split</span>
+            <span className="toolbar-label">{t.split}</span>
           </button>
         </div>
 
@@ -212,11 +216,11 @@ export function Toolbar({
           onClick={onToggleOutline}
           disabled={!hasActiveTab}
           aria-pressed={isOutlineOpen}
-          aria-label="Toggle outline sidebar (Ctrl+Shift+O)"
-          title="Toggle outline (Ctrl+Shift+O)"
+          aria-label={t.outlineAria}
+          title={t.outlineTitle}
         >
           <ListTree size={16} aria-hidden="true" />
-          <span className="toolbar-label">Outline</span>
+          <span className="toolbar-label">{t.outline}</span>
         </button>
 
         <button
@@ -225,11 +229,11 @@ export function Toolbar({
           onClick={onToggleSearch}
           disabled={!hasActiveTab}
           aria-pressed={isSearchOpen}
-          aria-label="Find in document (Ctrl+F)"
-          title="Find in document (Ctrl+F)"
+          aria-label={t.findAria}
+          title={t.findTitle}
         >
           <Search size={16} aria-hidden="true" />
-          <span className="toolbar-label">Find</span>
+          <span className="toolbar-label">{t.find}</span>
         </button>
       </div>
 
@@ -241,10 +245,10 @@ export function Toolbar({
             type="button"
             className={`toolbar-btn zoom-trigger-btn${isZoomOpen ? " is-active" : ""}`}
             onClick={() => setIsZoomOpen((prev) => !prev)}
-            aria-label={`Zoom: ${zoom}%`}
+            aria-label={t.zoomAria(zoom)}
             aria-expanded={isZoomOpen}
             aria-haspopup="dialog"
-            title={`Zoom: ${zoom}% (Ctrl+/-/0)`}
+            title={t.zoomTitle(zoom)}
           >
             <ZoomIn size={16} aria-hidden="true" />
             <span className="zoom-trigger-value">{zoom}%</span>
@@ -254,15 +258,15 @@ export function Toolbar({
             <div
               className="zoom-popover"
               role="dialog"
-              aria-label="Zoom controls"
+              aria-label={t.zoomControlsAria}
             >
               <button
                 type="button"
                 className="zoom-popover-btn"
                 onClick={() => onChangeZoom(clampZoom(zoom - ZOOM_STEP))}
                 disabled={zoom <= ZOOM_MIN}
-                aria-label="Zoom out"
-                title="Zoom out (Ctrl+-)"
+                aria-label={t.zoomOutAria}
+                title={t.zoomOutTitle}
               >
                 <Minus size={14} aria-hidden="true" />
               </button>
@@ -277,7 +281,7 @@ export function Toolbar({
                 onChange={(event) =>
                   onChangeZoom(clampZoom(Number(event.target.value)))
                 }
-                aria-label="Zoom level"
+                aria-label={t.zoomLevelAria}
               />
 
               <button
@@ -285,8 +289,8 @@ export function Toolbar({
                 className="zoom-popover-btn"
                 onClick={() => onChangeZoom(clampZoom(zoom + ZOOM_STEP))}
                 disabled={zoom >= ZOOM_MAX}
-                aria-label="Zoom in"
-                title="Zoom in (Ctrl++)"
+                aria-label={t.zoomInAria}
+                title={t.zoomInTitle}
               >
                 <Plus size={14} aria-hidden="true" />
               </button>
@@ -296,8 +300,8 @@ export function Toolbar({
                 className="zoom-reset-btn"
                 onClick={() => onChangeZoom(100)}
                 disabled={zoom === 100}
-                aria-label="Reset zoom to 100%"
-                title="Reset zoom (Ctrl+0)"
+                aria-label={t.zoomResetAria}
+                title={t.zoomResetTitle}
               >
                 100%
               </button>
@@ -312,11 +316,11 @@ export function Toolbar({
             onClick={onOpenExport}
             disabled={!hasActiveTab}
             aria-haspopup="menu"
-            aria-label="Export document"
-            title="Export document"
+            aria-label={t.exportAria}
+            title={t.exportTitle}
           >
             <Download size={16} aria-hidden="true" />
-            <span className="toolbar-label">Export</span>
+            <span className="toolbar-label">{t.export}</span>
           </button>
         )}
 
@@ -330,16 +334,16 @@ export function Toolbar({
           {renderThemeIcon()}
         </button>
 
-        {availableUpdateVersion && (
+        {formattedUpdateVersion && (
           <button
             type="button"
             className="toolbar-update-pill"
             onClick={onOpenUpdatePrompt}
-            aria-label={`Update ${formatUpdateVersion(availableUpdateVersion)} available`}
-            title={`Update ${formatUpdateVersion(availableUpdateVersion)} available — view patch notes`}
+            aria-label={t.updatePillAria(formattedUpdateVersion)}
+            title={t.updatePillTitle(formattedUpdateVersion)}
           >
             <Download size={13} aria-hidden="true" />
-            <span>Update {formatUpdateVersion(availableUpdateVersion)}</span>
+            <span>{t.updatePill(formattedUpdateVersion)}</span>
           </button>
         )}
 
@@ -347,8 +351,8 @@ export function Toolbar({
           type="button"
           className="toolbar-btn toolbar-icon-btn"
           onClick={onOpenSettings}
-          aria-label="Open settings (Ctrl+,)"
-          title="Settings (Ctrl+,)"
+          aria-label={t.settingsAria}
+          title={t.settingsTitle}
         >
           <Settings size={16} aria-hidden="true" />
         </button>

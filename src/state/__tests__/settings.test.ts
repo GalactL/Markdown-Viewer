@@ -32,6 +32,7 @@ describe("settings state & persistence", () => {
       lineHeight: 0.5,
       zoom: 250,
       theme: "neon" as AppSettings["theme"],
+      language: "es" as AppSettings["language"],
       fontFamily: "comic-sans" as AppSettings["fontFamily"],
       maxWidth: "500px" as AppSettings["maxWidth"],
       defaultMode: "edit" as AppSettings["defaultMode"],
@@ -42,6 +43,7 @@ describe("settings state & persistence", () => {
     expect(normalized.lineHeight).toBe(1.2);
     expect(normalized.zoom).toBe(200);
     expect(normalized.theme).toBe("system");
+    expect(normalized.language).toBe("system");
     expect(normalized.fontFamily).toBe("sans");
     expect(normalized.maxWidth).toBe("900px");
     expect(normalized.defaultMode).toBe("reader");
@@ -84,6 +86,7 @@ describe("settings state & persistence", () => {
   it("round-trips settings through saveSettings and loadSettings", () => {
     const custom: AppSettings = {
       theme: "dark",
+      language: "fr",
       fontFamily: "serif",
       fontSize: 18,
       lineHeight: 1.8,
@@ -147,5 +150,16 @@ describe("settings state & persistence", () => {
         checkUpdatesOnStartup: "yes" as unknown as boolean,
       }).checkUpdatesOnStartup,
     ).toBe(true);
+  });
+
+  it("defaults language to system and normalizes valid and invalid values", () => {
+    expect(DEFAULT_SETTINGS.language).toBe("system");
+    expect(normalizeSettings({}).language).toBe("system");
+    expect(normalizeSettings({ language: "en" }).language).toBe("en");
+    expect(normalizeSettings({ language: "fr" }).language).toBe("fr");
+    expect(normalizeSettings({ language: "system" }).language).toBe("system");
+    expect(
+      normalizeSettings({ language: "de" as AppSettings["language"] }).language,
+    ).toBe("system");
   });
 });

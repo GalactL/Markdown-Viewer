@@ -66,6 +66,11 @@ import { SplitEditor } from "./components/SplitEditor.tsx";
 import { StatusBar } from "./components/StatusBar.tsx";
 import { UpdatePrompt } from "./components/UpdatePrompt.tsx";
 import { ContextMenu, type ContextMenuItem } from "./components/ContextMenu.tsx";
+import {
+  getTranslations,
+  resolveLanguage,
+  type ResolvedLanguage,
+} from "./i18n/translations.ts";
 
 export interface ContextMenuActions {
   isTauri: boolean;
@@ -76,12 +81,14 @@ export interface ContextMenuActions {
 export function buildTabContextMenuItems(
   tab: Pick<TabItem, "id" | "path">,
   actions: ContextMenuActions & { onCloseTab: (tabId: string) => void },
+  language: ResolvedLanguage = "en",
 ): ContextMenuItem[] {
+  const t = getTranslations(language).contextMenu;
   const tabPath = tab.path;
   return [
     {
       id: "reveal-in-folder",
-      label: "Open containing folder",
+      label: t.openContainingFolder,
       disabled: tabPath === null || !actions.isTauri,
       onSelect: () => {
         if (tabPath) {
@@ -91,7 +98,7 @@ export function buildTabContextMenuItems(
     },
     {
       id: "copy-path",
-      label: "Copy path",
+      label: t.copyPath,
       disabled: tabPath === null,
       onSelect: () => {
         if (tabPath) {
@@ -101,7 +108,7 @@ export function buildTabContextMenuItems(
     },
     {
       id: "close-tab",
-      label: "Close",
+      label: t.close,
       onSelect: () => actions.onCloseTab(tab.id),
     },
   ];
@@ -110,11 +117,13 @@ export function buildTabContextMenuItems(
 export function buildRecentFileContextMenuItems(
   filePath: string,
   actions: ContextMenuActions,
+  language: ResolvedLanguage = "en",
 ): ContextMenuItem[] {
+  const t = getTranslations(language).contextMenu;
   return [
     {
       id: "reveal-in-folder",
-      label: "Open containing folder",
+      label: t.openContainingFolder,
       disabled: !actions.isTauri,
       onSelect: () => {
         actions.revealInFolder(filePath);
@@ -122,12 +131,72 @@ export function buildRecentFileContextMenuItems(
     },
     {
       id: "copy-path",
-      label: "Copy path",
+      label: t.copyPath,
       onSelect: () => {
         actions.copyPath(filePath);
       },
     },
   ];
+}
+
+export interface SaveAllDirtyTabsOptions {
+  tabs: TabItem[];
+  activeTabId: string | null;
+  saveTab: (tab: TabItem, forceSaveAs?: boolean) => Promise<boolean>;
+}
+
+export interface SaveAllDirtyTabsResult {
+  savedTabs: TabItem[];
+  attemptedCount: number;
+  failedCount: number;
+}
+
+/**
+ * Saves all dirty tabs that already have a disk path. If the active tab is dirty
+ * and untitled (`path === null`), prompts Save As for it while leaving non-active
+ * untitled tabs untouched.
+ */
+export async function saveAllDirtyTabs({
+  tabs,
+  activeTabId,
+  saveTab,
+}: SaveAllDirtyTabsOptions): Promise<SaveAllDirtyTabsResult> {
+  const dirtyWithPath = tabs.filter((tab) => tab.isDirty && tab.path !== null);
+  const activeTab =
+    activeTabId !== null
+      ? tabs.find((tab) => tab.id === activeTabId) ?? null
+      : null;
+  const activeDirtyUntitled =
+    activeTab !== null && activeTab.isDirty && activeTab.path === null
+      ? activeTab
+      : null;
+
+  const savedTabs: TabItem[] = [];
+  let failedCount = 0;
+
+  for (const tab of dirtyWithPath) {
+    const ok = await saveTab(tab, false);
+    if (ok) {
+      savedTabs.push(tab);
+    } else {
+      failedCount += 1;
+    }
+  }
+
+  if (activeDirtyUntitled) {
+    const ok = await saveTab(activeDirtyUntitled, false);
+    if (ok) {
+      savedTabs.push(activeDirtyUntitled);
+    } else {
+      failedCount += 1;
+    }
+  }
+
+  return {
+    savedTabs,
+    attemptedCount: dirtyWithPath.length + (activeDirtyUntitled ? 1 : 0),
+    failedCount,
+  };
 }
 import { TabBar } from "./components/TabBar.tsx";
 import { Toolbar, type ThemePreference } from "./components/Toolbar.tsx";
@@ -362,6 +431,10 @@ export function App({
   const themePreference: ThemePreference = settings.theme;
   const resolvedTheme: "light" | "dark" =
     themePreference === "system" ? systemTheme : themePreference;
+  const resolvedLanguage: ResolvedLanguage = resolveLanguage(settings.language);
+  const t = getTranslations(resolvedLanguage);
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState<boolean>(false);
@@ -451,6 +524,11 @@ export function App({
     document.documentElement.setAttribute("data-theme", resolvedTheme);
   }, [resolvedTheme]);
 
+  // Apply lang attribute on document.documentElement
+  useEffect(() => {
+    document.documentElement.lang = resolvedLanguage;
+  }, [resolvedLanguage]);
+
   // Clear transient status banner
   useEffect(() => {
     if (!statusMessage) {
@@ -509,7 +587,7 @@ export function App({
       } catch (error) {
         const message =
           error instanceof Error ? error.message : String(error);
-        setStatusMessage(`Could not open file: ${message}`);
+        setStatusMessage(tRef.current.status.couldNotOpenFile(message));
       }
     },
     [openFile],
@@ -838,7 +916,7 @@ export function App({
       } catch (error) {
         const message =
           error instanceof Error ? error.message : String(error);
-        setStatusMessage(`File open failed: ${message}`);
+        setStatusMessage(tRef.current.status.fileOpenFailed(message));
       }
       return;
     }
@@ -864,7 +942,7 @@ export function App({
             mode: settingsRef.current.defaultMode,
           });
         } catch {
-          setStatusMessage(`Could not read ${file.name}`);
+          setStatusMessage(tRef.current.status.couldNotReadFile(file.name));
         }
       }
     },
@@ -881,7 +959,7 @@ export function App({
       if (!isTauriRuntime()) {
         markSaved(tab.id);
         clearPendingDiskChange(tab.id);
-        setStatusMessage(`Saved ${tab.name}`);
+        setStatusMessage(tRef.current.status.savedFile(tab.name));
         return true;
       }
 
@@ -909,17 +987,33 @@ export function App({
           extractDir(targetPath),
         );
         clearPendingDiskChange(tab.id);
-        setStatusMessage(`Saved ${extractFileName(targetPath)}`);
+        setStatusMessage(
+          tRef.current.status.savedFile(extractFileName(targetPath)),
+        );
         return true;
       } catch (error) {
         const message =
           error instanceof Error ? error.message : String(error);
-        setStatusMessage(`Save failed: ${message}`);
+        setStatusMessage(tRef.current.status.saveFailed(message));
         return false;
       }
     },
     [markSaved, clearPendingDiskChange],
   );
+
+  // Save all dirty tabs that have a disk path (plus active dirty untitled tab via Save As)
+  const handleSaveAllTabs = useCallback(async () => {
+    const result = await saveAllDirtyTabs({
+      tabs: tabsRef.current,
+      activeTabId,
+      saveTab: handleSaveTab,
+    });
+    if (result.failedCount === 0 && result.savedTabs.length > 1) {
+      setStatusMessage(
+        tRef.current.status.savedMultiple(result.savedTabs.length),
+      );
+    }
+  }, [activeTabId, handleSaveTab]);
 
   // Debounced auto-save when enabled for dirty tabs that already have a file path
   useEffect(() => {
@@ -1036,21 +1130,25 @@ export function App({
       return;
     }
     setIsCheckingForUpdates(true);
-    setUpdateCheckStatus("Checking…");
+    setUpdateCheckStatus(tRef.current.status.checkingUpdates);
     try {
       const result = await checkForAppUpdate({ respectSkipped: false });
       if (result.status === "available") {
         setAvailableUpdate(result.update);
         setUpdateInstallError(null);
         setUpdateCheckStatus(
-          `Update available: ${formatUpdateVersion(result.update.version)}`,
+          tRef.current.status.updateAvailable(
+            formatUpdateVersion(result.update.version),
+          ),
         );
       } else if (result.status === "up-to-date") {
-        setUpdateCheckStatus("Up to date");
+        setUpdateCheckStatus(tRef.current.status.upToDate);
       } else if (result.status === "unavailable") {
-        setUpdateCheckStatus("Updates are only available in the desktop app");
+        setUpdateCheckStatus(tRef.current.status.updatesDesktopOnly);
       } else if (result.status === "error") {
-        setUpdateCheckStatus(`Update check failed: ${result.message}`);
+        setUpdateCheckStatus(
+          tRef.current.status.updateCheckFailed(result.message),
+        );
       }
     } finally {
       setIsCheckingForUpdates(false);
@@ -1067,7 +1165,7 @@ export function App({
       await availableUpdate.install();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      setUpdateInstallError(`Update failed: ${message}`);
+      setUpdateInstallError(tRef.current.status.updateFailed(message));
       setIsInstallingUpdate(false);
     }
   }, [availableUpdate, isInstallingUpdate]);
@@ -1081,7 +1179,9 @@ export function App({
       await availableUpdate.downloadManually();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      setUpdateInstallError(`Could not open download page: ${message}`);
+      setUpdateInstallError(
+        tRef.current.status.couldNotOpenDownload(message),
+      );
     }
   }, [availableUpdate]);
 
@@ -1175,7 +1275,9 @@ export function App({
           path: chosen,
           content: html,
         });
-        setStatusMessage(`Exported ${extractFileName(chosen)}`);
+        setStatusMessage(
+          tRef.current.status.exportedFile(extractFileName(chosen)),
+        );
       } else {
         const blob = new Blob([html], { type: "text/html;charset=utf-8" });
         const url = URL.createObjectURL(blob);
@@ -1186,12 +1288,14 @@ export function App({
         link.click();
         link.remove();
         URL.revokeObjectURL(url);
-        setStatusMessage(`Exported ${baseName}.html`);
+        setStatusMessage(
+          tRef.current.status.exportedFile(`${baseName}.html`),
+        );
       }
     } catch (error) {
       const message =
         error instanceof Error ? error.message : String(error);
-      setStatusMessage(`Export HTML failed: ${message}`);
+      setStatusMessage(tRef.current.status.exportHtmlFailed(message));
     }
   }, [activeTab, resolvedTheme]);
 
@@ -1233,8 +1337,8 @@ export function App({
           if (activeTab) {
             void handleSaveTab(activeTab, true);
           }
-        } else if (activeTab?.isDirty) {
-          void handleSaveTab(activeTab);
+        } else {
+          void handleSaveAllTabs();
         }
         return;
       }
@@ -1301,6 +1405,7 @@ export function App({
     handleOpenFilePicker,
     handleOpenSearch,
     handleRequestCloseTab,
+    handleSaveAllTabs,
     handleSaveTab,
     handleSettingsClick,
     cycleMode,
@@ -1373,17 +1478,17 @@ export function App({
           disabled={!activeTab}
           aria-haspopup="menu"
           aria-expanded={isExportMenuOpen}
-          aria-label="Export document"
-          title="Export document"
+          aria-label={t.toolbar.exportAria}
+          title={t.toolbar.exportTitle}
         >
           <Download size={16} aria-hidden="true" />
-          <span className="toolbar-label">Export</span>
+          <span className="toolbar-label">{t.toolbar.export}</span>
         </button>
 
         {isExportMenuOpen && activeTab && (
           <div
             role="menu"
-            aria-label="Export options"
+            aria-label={t.toolbar.exportOptionsAria}
             style={exportMenuDropdownStyle}
           >
             <button
@@ -1393,7 +1498,7 @@ export function App({
               onClick={() => void handleExportHtml()}
             >
               <FileCode size={15} aria-hidden="true" />
-              <span>Export HTML</span>
+              <span>{t.toolbar.exportHtml}</span>
             </button>
             <button
               type="button"
@@ -1402,7 +1507,7 @@ export function App({
               onClick={handleExportPdf}
             >
               <Printer size={15} aria-hidden="true" />
-              <span>Export PDF</span>
+              <span>{t.toolbar.exportPdf}</span>
             </button>
           </div>
         )}
@@ -1446,16 +1551,17 @@ export function App({
 
       <Toolbar
         hasActiveTab={activeTab !== null}
-        isDirty={activeTab?.isDirty ?? false}
+        isDirty={hasDirtyTabs}
         mode={activeTab?.mode ?? "reader"}
         isOutlineOpen={isOutlineOpen && activeTab !== null}
         isSearchOpen={isSearchOpen && activeTab !== null}
         resolvedTheme={resolvedTheme}
         themePreference={themePreference}
         zoom={settings.zoom}
+        language={resolvedLanguage}
         onChangeZoom={handleChangeZoom}
         onOpenFile={() => void handleOpenFilePicker()}
-        onSaveFile={() => void handleSaveTab(activeTab)}
+        onSaveFile={() => void handleSaveAllTabs()}
         onSelectMode={(nextMode) => {
           if (activeTab) {
             setMode(activeTab.id, nextMode);
@@ -1478,39 +1584,45 @@ export function App({
       <TabBar
         tabs={tabs}
         activeTabId={activeTabId}
+        language={resolvedLanguage}
         onSelectTab={selectTab}
         onCloseTab={handleRequestCloseTab}
         onTabContextMenu={(tab, position) => {
           setContextMenu({
             x: position.x,
             y: position.y,
-            items: buildTabContextMenuItems(tab, {
-              isTauri: isTauriRuntime(),
-              revealInFolder: (targetPath) => {
-                void invoke("reveal_in_folder", { path: targetPath }).catch(
-                  (err: unknown) => {
-                    setStatusMessage(
-                      err instanceof Error
-                        ? err.message
-                        : `Failed to open folder: ${String(err)}`,
-                    );
-                  },
-                );
+            items: buildTabContextMenuItems(
+              tab,
+              {
+                isTauri: isTauriRuntime(),
+                revealInFolder: (targetPath) => {
+                  void invoke("reveal_in_folder", { path: targetPath }).catch(
+                    (err: unknown) => {
+                      setStatusMessage(
+                        err instanceof Error
+                          ? err.message
+                          : tRef.current.status.failedOpenFolder(String(err)),
+                      );
+                    },
+                  );
+                },
+                copyPath: (targetPath) => {
+                  const writePromise =
+                    navigator.clipboard?.writeText(targetPath);
+                  if (writePromise) {
+                    void writePromise.catch((err: unknown) => {
+                      setStatusMessage(
+                        err instanceof Error
+                          ? err.message
+                          : tRef.current.status.failedCopyPath(String(err)),
+                      );
+                    });
+                  }
+                },
+                onCloseTab: handleRequestCloseTab,
               },
-              copyPath: (targetPath) => {
-                const writePromise = navigator.clipboard?.writeText(targetPath);
-                if (writePromise) {
-                  void writePromise.catch((err: unknown) => {
-                    setStatusMessage(
-                      err instanceof Error
-                        ? err.message
-                        : `Failed to copy path: ${String(err)}`,
-                    );
-                  });
-                }
-              },
-              onCloseTab: handleRequestCloseTab,
-            }),
+              resolvedLanguage,
+            ),
           });
         }}
       />
@@ -1528,6 +1640,7 @@ export function App({
               headings={headings}
               activeHeadingId={activeHeadingId}
               isOpen={isOutlineOpen}
+              language={resolvedLanguage}
               onSelectHeading={handleSelectHeading}
               onClose={() => setIsOutlineOpen(false)}
             />
@@ -1536,13 +1649,16 @@ export function App({
               {pendingDiskChanges[activeTab.id] !== undefined && (
                 <ConflictBanner
                   fileName={activeTab.name}
+                  language={resolvedLanguage}
                   onReload={() => {
                     const diskContent = pendingDiskChanges[activeTab.id];
                     if (diskContent !== undefined) {
                       updateContent(activeTab.id, diskContent);
                       markSaved(activeTab.id);
                       clearPendingDiskChange(activeTab.id);
-                      setStatusMessage(`Reloaded ${activeTab.name} from disk`);
+                      setStatusMessage(
+                        tRef.current.status.reloadedFromDisk(activeTab.name),
+                      );
                     }
                   }}
                   onDismiss={() => clearPendingDiskChange(activeTab.id)}
@@ -1555,6 +1671,7 @@ export function App({
                 matchCount={searchMatchCount}
                 activeMatchIndex={activeMatchIndex}
                 focusTrigger={searchFocusTrigger}
+                language={resolvedLanguage}
                 onQueryChange={handleQueryChange}
                 onNext={handleSearchNext}
                 onPrev={handleSearchPrev}
@@ -1573,19 +1690,19 @@ export function App({
                     <>
                       <section
                         className="split-editor-slot"
-                        aria-label="Markdown editor"
+                        aria-label={t.panes.markdownEditorAria}
                       >
                         {renderSplitEditor({
                           tab: activeTab,
                           resolvedTheme,
                           onChange: (next) => updateContent(activeTab.id, next),
-                          onSave: () => void handleSaveTab(activeTab),
+                          onSave: () => void handleSaveAllTabs(),
                         })}
                       </section>
 
                       <section
                         className="reader-pane"
-                        aria-label="Rendered Markdown document"
+                        aria-label={t.panes.renderedDocumentAria}
                       >
                         {readerViewElement}
                       </section>
@@ -1598,27 +1715,28 @@ export function App({
                       wordWrap={settings.wordWrap}
                       tabSize={settings.tabSize}
                       onChange={(next) => updateContent(activeTab.id, next)}
-                      onSave={() => void handleSaveTab(activeTab)}
+                      onSave={() => void handleSaveAllTabs()}
                       readerElement={readerViewElement}
                     />
                   )
                 ) : activeTab.mode === "rich" ? (
                   <section
                     className="rich-editor-pane"
-                    aria-label="Rich Markdown editor"
+                    aria-label={t.panes.richEditorAria}
                   >
                     <RichEditor
                       key={activeTab.id}
                       content={activeTab.content}
                       zoom={settings.zoom}
+                      language={resolvedLanguage}
                       onChange={(next) => updateContent(activeTab.id, next)}
-                      onSave={() => void handleSaveTab(activeTab)}
+                      onSave={() => void handleSaveAllTabs()}
                     />
                   </section>
                 ) : (
                   <section
                     className="reader-pane"
-                    aria-label="Rendered Markdown document"
+                    aria-label={t.panes.renderedDocumentAria}
                   >
                     {readerViewElement}
                   </section>
@@ -1627,15 +1745,12 @@ export function App({
             </div>
           </>
         ) : (
-          <section className="welcome-stage" aria-label="Welcome">
+          <section className="welcome-stage" aria-label={t.welcome.ariaLabel}>
             <div className="welcome-card">
               <div className="welcome-header">
                 <FileText size={32} className="welcome-icon" aria-hidden="true" />
-                <h1 className="welcome-title">Markdown Viewer</h1>
-                <p className="welcome-subtitle">
-                  Fast, clean Markdown reading with GFM, math, Mermaid diagrams,
-                  and split editing.
-                </p>
+                <h1 className="welcome-title">{t.welcome.title}</h1>
+                <p className="welcome-subtitle">{t.welcome.subtitle}</p>
               </div>
 
               <div className="welcome-actions">
@@ -1645,15 +1760,15 @@ export function App({
                   onClick={() => void handleOpenFilePicker()}
                 >
                   <FolderOpen size={16} aria-hidden="true" />
-                  <span>Open File</span>
+                  <span>{t.welcome.openFile}</span>
                   <kbd className="kbd-badge">Ctrl+O</kbd>
                 </button>
 
                 <div className="welcome-drop-hint">
                   <Upload size={15} aria-hidden="true" />
                   <span>
-                    Or drag and drop <code>.md</code> / <code>.markdown</code>{" "}
-                    files anywhere in this window
+                    {t.welcome.dropHintBefore} <code>.md</code> /{" "}
+                    <code>.markdown</code> {t.welcome.dropHintAfter}
                   </span>
                 </div>
               </div>
@@ -1663,14 +1778,14 @@ export function App({
                   <div className="welcome-recent-header">
                     <span className="welcome-recent-title">
                       <Clock size={14} aria-hidden="true" />
-                      Recent Files
+                      {t.welcome.recentFiles}
                     </span>
                     <button
                       type="button"
                       className="text-action-btn"
                       onClick={clearRecent}
                     >
-                      Clear
+                      {t.welcome.clear}
                     </button>
                   </div>
                   <ul className="welcome-recent-list">
@@ -1683,33 +1798,41 @@ export function App({
                           setContextMenu({
                             x: event.clientX,
                             y: event.clientY,
-                            items: buildRecentFileContextMenuItems(file.path, {
-                              isTauri: isTauriRuntime(),
-                              revealInFolder: (targetPath) => {
-                                void invoke("reveal_in_folder", {
-                                  path: targetPath,
-                                }).catch((err: unknown) => {
-                                  setStatusMessage(
-                                    err instanceof Error
-                                      ? err.message
-                                      : `Failed to open folder: ${String(err)}`,
-                                  );
-                                });
-                              },
-                              copyPath: (targetPath) => {
-                                const writePromise =
-                                  navigator.clipboard?.writeText(targetPath);
-                                if (writePromise) {
-                                  void writePromise.catch((err: unknown) => {
+                            items: buildRecentFileContextMenuItems(
+                              file.path,
+                              {
+                                isTauri: isTauriRuntime(),
+                                revealInFolder: (targetPath) => {
+                                  void invoke("reveal_in_folder", {
+                                    path: targetPath,
+                                  }).catch((err: unknown) => {
                                     setStatusMessage(
                                       err instanceof Error
                                         ? err.message
-                                        : `Failed to copy path: ${String(err)}`,
+                                        : tRef.current.status.failedOpenFolder(
+                                            String(err),
+                                          ),
                                     );
                                   });
-                                }
+                                },
+                                copyPath: (targetPath) => {
+                                  const writePromise =
+                                    navigator.clipboard?.writeText(targetPath);
+                                  if (writePromise) {
+                                    void writePromise.catch((err: unknown) => {
+                                      setStatusMessage(
+                                        err instanceof Error
+                                          ? err.message
+                                          : tRef.current.status.failedCopyPath(
+                                              String(err),
+                                            ),
+                                      );
+                                    });
+                                  }
+                                },
                               },
-                            }),
+                              resolvedLanguage,
+                            ),
                           });
                         }}
                       >
@@ -1729,8 +1852,8 @@ export function App({
                         <button
                           type="button"
                           className="welcome-recent-remove"
-                          aria-label={`Remove ${file.name} from recent files`}
-                          title="Remove from recent files"
+                          aria-label={t.welcome.removeFromRecentAria(file.name)}
+                          title={t.welcome.removeFromRecentTitle}
                           onClick={() => removeRecent(file.path)}
                         >
                           <Trash2 size={13} aria-hidden="true" />
@@ -1749,7 +1872,7 @@ export function App({
         <div className="drop-overlay" aria-live="assertive">
           <div className="drop-overlay-card">
             <Upload size={28} aria-hidden="true" />
-            <p>Drop Markdown files to open</p>
+            <p>{t.welcome.dropOverlay}</p>
           </div>
         </div>
       )}
@@ -1757,6 +1880,7 @@ export function App({
       <SettingsModal
         isOpen={isSettingsOpen}
         settings={settings}
+        language={resolvedLanguage}
         onChange={setSettings}
         onClose={() => setIsSettingsOpen(false)}
         onReset={() => setSettings({ ...DEFAULT_SETTINGS })}
@@ -1777,6 +1901,7 @@ export function App({
           isSelfUpdatable={availableUpdate.isSelfUpdatable}
           isInstalling={isInstallingUpdate}
           errorMessage={updateInstallError}
+          language={resolvedLanguage}
           onUpdateAndRestart={() => void handleUpdateAndRestart()}
           onDownloadUpdate={() => void handleDownloadUpdate()}
           onLater={handleLaterUpdate}
@@ -1793,13 +1918,10 @@ export function App({
         >
           <div className="modal-card">
             <h2 id="unsaved-exit-dialog-title" className="modal-title">
-              Unsaved changes
+              {t.dialogs.unsavedTitle}
             </h2>
             <p className="modal-body">
-              You have unsaved changes in{" "}
-              {tabs.filter((tab) => tab.isDirty).length}{" "}
-              {tabs.filter((tab) => tab.isDirty).length === 1 ? "tab" : "tabs"}.
-              Do you want to discard all changes and exit?
+              {t.dialogs.exitBody(tabs.filter((tab) => tab.isDirty).length)}
             </p>
             <div className="modal-actions">
               <button
@@ -1807,7 +1929,7 @@ export function App({
                 className="btn-secondary"
                 onClick={() => setIsPendingExit(false)}
               >
-                Cancel
+                {t.dialogs.cancel}
               </button>
               <button
                 type="button"
@@ -1819,7 +1941,7 @@ export function App({
                   }
                 }}
               >
-                Discard All &amp; Exit
+                {t.dialogs.discardAllAndExit}
               </button>
             </div>
           </div>
@@ -1835,11 +1957,11 @@ export function App({
         >
           <div className="modal-card">
             <h2 id="unsaved-dialog-title" className="modal-title">
-              Unsaved changes
+              {t.dialogs.unsavedTitle}
             </h2>
             <p className="modal-body">
-              <strong>{pendingCloseTab.name}</strong> has unsaved changes. Do
-              you want to save before closing?
+              <strong>{pendingCloseTab.name}</strong>{" "}
+              {t.dialogs.closeTabBodySuffix}
             </p>
             <div className="modal-actions">
               <button
@@ -1847,7 +1969,7 @@ export function App({
                 className="btn-secondary"
                 onClick={() => setPendingCloseTabId(null)}
               >
-                Cancel
+                {t.dialogs.cancel}
               </button>
               <button
                 type="button"
@@ -1858,7 +1980,7 @@ export function App({
                   setPendingCloseTabId(null);
                 }}
               >
-                Discard &amp; Close
+                {t.dialogs.discardAndClose}
               </button>
               <button
                 type="button"
@@ -1873,7 +1995,7 @@ export function App({
                   });
                 }}
               >
-                Save &amp; Close
+                {t.dialogs.saveAndClose}
               </button>
             </div>
           </div>
@@ -1891,6 +2013,7 @@ export function App({
         hasActiveTab={Boolean(activeTab)}
         content={activeTab?.content ?? ""}
         zoom={settings.zoom}
+        language={resolvedLanguage}
         onChangeZoom={handleChangeZoom}
       />
     </div>
