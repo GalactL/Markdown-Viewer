@@ -1,4 +1,10 @@
-import { useEffect, useId, type CSSProperties, type MouseEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent,
+} from "react";
 import { RotateCcw, X } from "lucide-react";
 import {
   DEFAULT_SETTINGS,
@@ -21,122 +27,116 @@ export interface SettingsModalProps {
   onReset?: () => void;
 }
 
-const cardStyle: CSSProperties = {
-  width: "100%",
-  maxWidth: "560px",
-  maxHeight: "85vh",
-  display: "flex",
-  flexDirection: "column",
-  padding: 0,
-  overflow: "hidden",
-};
+type SettingsTabId = "appearance" | "behavior" | "editor";
 
-const headerStyle: CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  padding: "1rem 1.25rem",
-  borderBottom: "1px solid var(--border-color)",
-};
+interface SettingsTabDef {
+  id: SettingsTabId;
+  label: string;
+}
 
-const bodyStyle: CSSProperties = {
-  overflowY: "auto",
-  padding: "1rem 1.25rem",
-  display: "flex",
-  flexDirection: "column",
-  gap: "1.25rem",
-};
+const SETTINGS_TABS: readonly SettingsTabDef[] = [
+  { id: "appearance", label: "Appearance" },
+  { id: "behavior", label: "Behavior" },
+  { id: "editor", label: "Editor" },
+];
 
-const sectionStyle: CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  gap: "0.75rem",
-};
+interface SegmentedOption<T extends string | number> {
+  value: T;
+  label: string;
+}
 
-const sectionTitleStyle: CSSProperties = {
-  margin: 0,
-  fontSize: "0.75rem",
-  fontWeight: 600,
-  textTransform: "uppercase",
-  letterSpacing: "0.05em",
-  color: "var(--text-secondary)",
-  paddingBottom: "0.375rem",
-  borderBottom: "1px solid var(--border-color)",
-};
+interface SegmentedControlProps<T extends string | number> {
+  labelledBy: string;
+  value: T;
+  options: readonly SegmentedOption<T>[];
+  onChange: (nextValue: T) => void;
+}
 
-const rowStyle: CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "1rem",
-};
+function SegmentedControl<T extends string | number>({
+  labelledBy,
+  value,
+  options,
+  onChange,
+}: SegmentedControlProps<T>) {
+  return (
+    <div
+      className="segmented-control"
+      role="group"
+      aria-labelledby={labelledBy}
+    >
+      {options.map((option) => {
+        const isActive = option.value === value;
+        return (
+          <button
+            key={String(option.value)}
+            type="button"
+            className={`segmented-btn${isActive ? " is-active" : ""}`}
+            aria-pressed={isActive}
+            onClick={() => onChange(option.value)}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
-const labelStyle: CSSProperties = {
-  fontSize: "0.875rem",
-  color: "var(--text-primary)",
-  display: "flex",
-  flexDirection: "column",
-  gap: "0.125rem",
-};
+interface ToggleSwitchProps {
+  id: string;
+  labelledBy: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}
 
-const selectStyle: CSSProperties = {
-  minWidth: "150px",
-  height: "32px",
-  padding: "0 0.5rem",
-  borderRadius: "6px",
-  border: "1px solid var(--border-color)",
-  backgroundColor: "var(--bg-primary)",
-  color: "var(--text-primary)",
-  fontFamily: "inherit",
-  fontSize: "0.85rem",
-};
+function ToggleSwitch({
+  id,
+  labelledBy,
+  checked,
+  onChange,
+}: ToggleSwitchProps) {
+  return (
+    <button
+      id={id}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-labelledby={labelledBy}
+      className={`toggle-switch${checked ? " is-checked" : ""}`}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="toggle-switch-thumb" aria-hidden="true" />
+    </button>
+  );
+}
 
-const rangeContainerStyle: CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: "0.625rem",
-  minWidth: "180px",
-  justifyContent: "flex-end",
-};
+const THEME_OPTIONS: readonly SegmentedOption<ThemeSetting>[] = [
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+  { value: "system", label: "System" },
+];
 
-const rangeValueStyle: CSSProperties = {
-  minWidth: "46px",
-  textAlign: "right",
-  fontSize: "0.8125rem",
-  color: "var(--text-secondary)",
-  fontVariantNumeric: "tabular-nums",
-};
+const FONT_FAMILY_OPTIONS: readonly SegmentedOption<FontFamilySetting>[] = [
+  { value: "sans", label: "Sans" },
+  { value: "serif", label: "Serif" },
+  { value: "mono", label: "Mono" },
+];
 
-const checkboxStyle: CSSProperties = {
-  width: "16px",
-  height: "16px",
-  accentColor: "var(--accent)",
-  cursor: "pointer",
-};
+const MAX_WIDTH_OPTIONS: readonly SegmentedOption<MaxWidthSetting>[] = [
+  { value: "720px", label: "720px" },
+  { value: "900px", label: "900px" },
+  { value: "100%", label: "100%" },
+];
 
-const footerStyle: CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "0.75rem",
-  padding: "0.875rem 1.25rem",
-  borderTop: "1px solid var(--border-color)",
-  backgroundColor: "var(--bg-secondary)",
-};
+const DEFAULT_MODE_OPTIONS: readonly SegmentedOption<DefaultModeSetting>[] = [
+  { value: "reader", label: "Reader" },
+  { value: "split", label: "Split" },
+];
 
-const closeBtnStyle: CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  width: "28px",
-  height: "28px",
-  padding: 0,
-  border: "none",
-  borderRadius: "6px",
-  background: "transparent",
-  color: "var(--text-muted)",
-  cursor: "pointer",
-};
+const TAB_SIZE_OPTIONS: readonly SegmentedOption<TabSizeSetting>[] = [
+  { value: 2, label: "2" },
+  { value: 4, label: "4" },
+];
 
 export function SettingsModal({
   isOpen,
@@ -147,6 +147,7 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const idPrefix = useId();
   const titleId = `${idPrefix}-settings-title`;
+  const [activeTab, setActiveTab] = useState<SettingsTabId>("appearance");
 
   useEffect(() => {
     if (!isOpen) {
@@ -186,22 +187,49 @@ export function SettingsModal({
     }
   };
 
+  const handleTabKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (index + 1) % SETTINGS_TABS.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = SETTINGS_TABS.length - 1;
+    }
+
+    if (nextIndex !== null) {
+      event.preventDefault();
+      const nextTab = SETTINGS_TABS[nextIndex];
+      setActiveTab(nextTab.id);
+      const nextEl = document.getElementById(`${idPrefix}-tab-${nextTab.id}`);
+      nextEl?.focus();
+    }
+  };
+
+  const activeTabId = `${idPrefix}-tab-${activeTab}`;
+  const activePanelId = `${idPrefix}-panel-${activeTab}`;
+
   return (
     <div
-      className="modal-backdrop"
+      className="modal-backdrop settings-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
       onClick={handleBackdropClick}
     >
-      <div className="modal-card" style={cardStyle}>
-        <div style={headerStyle}>
-          <h2 id={titleId} className="modal-title" style={{ margin: 0 }}>
+      <div className="settings-modal">
+        <div className="settings-header">
+          <h2 id={titleId} className="settings-title">
             Settings
           </h2>
           <button
             type="button"
-            style={closeBtnStyle}
+            className="settings-close-btn"
             onClick={onClose}
             aria-label="Close settings"
             title="Close (Esc)"
@@ -210,286 +238,378 @@ export function SettingsModal({
           </button>
         </div>
 
-        <div style={bodyStyle}>
-          {/* Appearance */}
-          <section style={sectionStyle} aria-labelledby={`${idPrefix}-appearance`}>
-            <h3 id={`${idPrefix}-appearance`} style={sectionTitleStyle}>
-              Appearance
-            </h3>
-
-            <div style={rowStyle}>
-              <label htmlFor={`${idPrefix}-theme`} style={labelStyle}>
-                Theme
-              </label>
-              <select
-                id={`${idPrefix}-theme`}
-                style={selectStyle}
-                value={settings.theme}
-                onChange={(event) =>
-                  update({ theme: event.target.value as ThemeSetting })
-                }
+        <div
+          className="settings-tabs"
+          role="tablist"
+          aria-label="Settings categories"
+        >
+          {SETTINGS_TABS.map((tab, index) => {
+            const isSelected = tab.id === activeTab;
+            return (
+              <button
+                key={tab.id}
+                id={`${idPrefix}-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                aria-controls={`${idPrefix}-panel-${tab.id}`}
+                tabIndex={isSelected ? 0 : -1}
+                className={`settings-tab${isSelected ? " is-active" : ""}`}
+                onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
               >
-                <option value="system">System</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-              </select>
-            </div>
-
-            <div style={rowStyle}>
-              <label htmlFor={`${idPrefix}-font-family`} style={labelStyle}>
-                Font Family
-              </label>
-              <select
-                id={`${idPrefix}-font-family`}
-                style={selectStyle}
-                value={settings.fontFamily}
-                onChange={(event) =>
-                  update({
-                    fontFamily: event.target.value as FontFamilySetting,
-                  })
-                }
-              >
-                <option value="sans">Sans-serif</option>
-                <option value="serif">Serif</option>
-                <option value="mono">Monospace</option>
-              </select>
-            </div>
-
-            <div style={rowStyle}>
-              <label htmlFor={`${idPrefix}-font-size`} style={labelStyle}>
-                Font Size
-              </label>
-              <div style={rangeContainerStyle}>
-                <input
-                  id={`${idPrefix}-font-size`}
-                  type="range"
-                  min={12}
-                  max={24}
-                  step={1}
-                  value={settings.fontSize}
-                  onChange={(event) =>
-                    update({ fontSize: Number(event.target.value) })
-                  }
-                />
-                <span style={rangeValueStyle}>{settings.fontSize}px</span>
-              </div>
-            </div>
-
-            <div style={rowStyle}>
-              <label htmlFor={`${idPrefix}-line-height`} style={labelStyle}>
-                Line Height
-              </label>
-              <div style={rangeContainerStyle}>
-                <input
-                  id={`${idPrefix}-line-height`}
-                  type="range"
-                  min={1.2}
-                  max={2.2}
-                  step={0.05}
-                  value={settings.lineHeight}
-                  onChange={(event) =>
-                    update({ lineHeight: Number(event.target.value) })
-                  }
-                />
-                <span style={rangeValueStyle}>
-                  {settings.lineHeight.toFixed(2)}
-                </span>
-              </div>
-            </div>
-
-            <div style={rowStyle}>
-              <label htmlFor={`${idPrefix}-max-width`} style={labelStyle}>
-                Content Width
-              </label>
-              <select
-                id={`${idPrefix}-max-width`}
-                style={selectStyle}
-                value={settings.maxWidth}
-                onChange={(event) =>
-                  update({ maxWidth: event.target.value as MaxWidthSetting })
-                }
-              >
-                <option value="720px">Narrow (720px)</option>
-                <option value="900px">Standard (900px)</option>
-                <option value="100%">Full Width (100%)</option>
-              </select>
-            </div>
-
-            <div style={rowStyle}>
-              <label htmlFor={`${idPrefix}-zoom`} style={labelStyle}>
-                Zoom
-              </label>
-              <div style={rangeContainerStyle}>
-                <input
-                  id={`${idPrefix}-zoom`}
-                  type="range"
-                  min={ZOOM_MIN}
-                  max={ZOOM_MAX}
-                  step={5}
-                  value={settings.zoom}
-                  onChange={(event) =>
-                    update({ zoom: Number(event.target.value) })
-                  }
-                />
-                <span style={rangeValueStyle}>{settings.zoom}%</span>
-              </div>
-            </div>
-          </section>
-
-          {/* Behavior */}
-          <section style={sectionStyle} aria-labelledby={`${idPrefix}-behavior`}>
-            <h3 id={`${idPrefix}-behavior`} style={sectionTitleStyle}>
-              Behavior
-            </h3>
-
-            <div style={rowStyle}>
-              <label htmlFor={`${idPrefix}-default-mode`} style={labelStyle}>
-                Default View Mode
-              </label>
-              <select
-                id={`${idPrefix}-default-mode`}
-                style={selectStyle}
-                value={settings.defaultMode}
-                onChange={(event) =>
-                  update({
-                    defaultMode: event.target.value as DefaultModeSetting,
-                  })
-                }
-              >
-                <option value="reader">Reader</option>
-                <option value="split">Split Edit</option>
-              </select>
-            </div>
-
-            <div style={rowStyle}>
-              <label htmlFor={`${idPrefix}-live-reload`} style={labelStyle}>
-                Live Reload on File Change
-              </label>
-              <input
-                id={`${idPrefix}-live-reload`}
-                type="checkbox"
-                style={checkboxStyle}
-                checked={settings.liveReload}
-                onChange={(event) =>
-                  update({ liveReload: event.target.checked })
-                }
-              />
-            </div>
-
-            <div style={rowStyle}>
-              <label htmlFor={`${idPrefix}-restore-tabs`} style={labelStyle}>
-                Restore Tabs on Startup
-              </label>
-              <input
-                id={`${idPrefix}-restore-tabs`}
-                type="checkbox"
-                style={checkboxStyle}
-                checked={settings.restoreTabs}
-                onChange={(event) =>
-                  update({ restoreTabs: event.target.checked })
-                }
-              />
-            </div>
-
-            <div style={rowStyle}>
-              <label
-                htmlFor={`${idPrefix}-open-external-links`}
-                style={labelStyle}
-              >
-                Open External Links in Browser
-              </label>
-              <input
-                id={`${idPrefix}-open-external-links`}
-                type="checkbox"
-                style={checkboxStyle}
-                checked={settings.openExternalLinks}
-                onChange={(event) =>
-                  update({ openExternalLinks: event.target.checked })
-                }
-              />
-            </div>
-          </section>
-
-          {/* Editor */}
-          <section style={sectionStyle} aria-labelledby={`${idPrefix}-editor`}>
-            <h3 id={`${idPrefix}-editor`} style={sectionTitleStyle}>
-              Editor
-            </h3>
-
-            <div style={rowStyle}>
-              <label htmlFor={`${idPrefix}-line-numbers`} style={labelStyle}>
-                Show Line Numbers
-              </label>
-              <input
-                id={`${idPrefix}-line-numbers`}
-                type="checkbox"
-                style={checkboxStyle}
-                checked={settings.lineNumbers}
-                onChange={(event) =>
-                  update({ lineNumbers: event.target.checked })
-                }
-              />
-            </div>
-
-            <div style={rowStyle}>
-              <label htmlFor={`${idPrefix}-word-wrap`} style={labelStyle}>
-                Word Wrap
-              </label>
-              <input
-                id={`${idPrefix}-word-wrap`}
-                type="checkbox"
-                style={checkboxStyle}
-                checked={settings.wordWrap}
-                onChange={(event) =>
-                  update({ wordWrap: event.target.checked })
-                }
-              />
-            </div>
-
-            <div style={rowStyle}>
-              <label htmlFor={`${idPrefix}-tab-size`} style={labelStyle}>
-                Tab Size
-              </label>
-              <select
-                id={`${idPrefix}-tab-size`}
-                style={selectStyle}
-                value={settings.tabSize}
-                onChange={(event) =>
-                  update({
-                    tabSize: Number(event.target.value) as TabSizeSetting,
-                  })
-                }
-              >
-                <option value={2}>2 spaces</option>
-                <option value={4}>4 spaces</option>
-              </select>
-            </div>
-
-            <div style={rowStyle}>
-              <label htmlFor={`${idPrefix}-auto-save`} style={labelStyle}>
-                Auto-Save Changes
-              </label>
-              <input
-                id={`${idPrefix}-auto-save`}
-                type="checkbox"
-                style={checkboxStyle}
-                checked={settings.autoSave}
-                onChange={(event) =>
-                  update({ autoSave: event.target.checked })
-                }
-              />
-            </div>
-          </section>
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
-        <div style={footerStyle}>
+        <div
+          id={activePanelId}
+          className="settings-body"
+          role="tabpanel"
+          aria-labelledby={activeTabId}
+        >
+          {activeTab === "appearance" && (
+            <>
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span
+                    id={`${idPrefix}-theme-label`}
+                    className="settings-row-label"
+                  >
+                    Theme
+                  </span>
+                  <span className="settings-row-hint">
+                    Choose a color theme or follow your OS preference.
+                  </span>
+                </div>
+                <SegmentedControl
+                  labelledBy={`${idPrefix}-theme-label`}
+                  value={settings.theme}
+                  options={THEME_OPTIONS}
+                  onChange={(theme) => update({ theme })}
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span
+                    id={`${idPrefix}-font-family-label`}
+                    className="settings-row-label"
+                  >
+                    Font Family
+                  </span>
+                  <span className="settings-row-hint">
+                    Typeface used for reading Markdown documents.
+                  </span>
+                </div>
+                <SegmentedControl
+                  labelledBy={`${idPrefix}-font-family-label`}
+                  value={settings.fontFamily}
+                  options={FONT_FAMILY_OPTIONS}
+                  onChange={(fontFamily) => update({ fontFamily })}
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <label
+                    htmlFor={`${idPrefix}-font-size`}
+                    className="settings-row-label"
+                  >
+                    Font Size
+                  </label>
+                  <span className="settings-row-hint">
+                    Base text size for rendered Markdown.
+                  </span>
+                </div>
+                <div className="settings-range">
+                  <input
+                    id={`${idPrefix}-font-size`}
+                    type="range"
+                    className="settings-range-input"
+                    min={12}
+                    max={24}
+                    step={1}
+                    value={settings.fontSize}
+                    onChange={(event) =>
+                      update({ fontSize: Number(event.target.value) })
+                    }
+                  />
+                  <span className="settings-range-value">
+                    {settings.fontSize}px
+                  </span>
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <label
+                    htmlFor={`${idPrefix}-line-height`}
+                    className="settings-row-label"
+                  >
+                    Line Height
+                  </label>
+                  <span className="settings-row-hint">
+                    Vertical spacing between lines of prose.
+                  </span>
+                </div>
+                <div className="settings-range">
+                  <input
+                    id={`${idPrefix}-line-height`}
+                    type="range"
+                    className="settings-range-input"
+                    min={1.2}
+                    max={2.2}
+                    step={0.05}
+                    value={settings.lineHeight}
+                    onChange={(event) =>
+                      update({ lineHeight: Number(event.target.value) })
+                    }
+                  />
+                  <span className="settings-range-value">
+                    {settings.lineHeight.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span
+                    id={`${idPrefix}-max-width-label`}
+                    className="settings-row-label"
+                  >
+                    Max Width
+                  </span>
+                  <span className="settings-row-hint">
+                    Maximum horizontal measure of the document column.
+                  </span>
+                </div>
+                <SegmentedControl
+                  labelledBy={`${idPrefix}-max-width-label`}
+                  value={settings.maxWidth}
+                  options={MAX_WIDTH_OPTIONS}
+                  onChange={(maxWidth) => update({ maxWidth })}
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <label
+                    htmlFor={`${idPrefix}-zoom`}
+                    className="settings-row-label"
+                  >
+                    Zoom
+                  </label>
+                  <span className="settings-row-hint">
+                    Scale document view ({ZOOM_MIN}% to {ZOOM_MAX}%).
+                  </span>
+                </div>
+                <div className="settings-range">
+                  <input
+                    id={`${idPrefix}-zoom`}
+                    type="range"
+                    className="settings-range-input"
+                    min={ZOOM_MIN}
+                    max={ZOOM_MAX}
+                    step={5}
+                    value={settings.zoom}
+                    onChange={(event) =>
+                      update({ zoom: Number(event.target.value) })
+                    }
+                  />
+                  <span className="settings-range-value">{settings.zoom}%</span>
+                </div>
+              </div>
+            </>
+          )}
+
+          {activeTab === "behavior" && (
+            <>
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span
+                    id={`${idPrefix}-default-mode-label`}
+                    className="settings-row-label"
+                  >
+                    Default Mode
+                  </span>
+                  <span className="settings-row-hint">
+                    Initial view mode when opening a file.
+                  </span>
+                </div>
+                <SegmentedControl
+                  labelledBy={`${idPrefix}-default-mode-label`}
+                  value={settings.defaultMode}
+                  options={DEFAULT_MODE_OPTIONS}
+                  onChange={(defaultMode) => update({ defaultMode })}
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <label
+                    id={`${idPrefix}-live-reload-label`}
+                    htmlFor={`${idPrefix}-live-reload`}
+                    className="settings-row-label"
+                  >
+                    Live Reload
+                  </label>
+                  <span className="settings-row-hint">
+                    Automatically refresh when the file changes on disk.
+                  </span>
+                </div>
+                <ToggleSwitch
+                  id={`${idPrefix}-live-reload`}
+                  labelledBy={`${idPrefix}-live-reload-label`}
+                  checked={settings.liveReload}
+                  onChange={(liveReload) => update({ liveReload })}
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <label
+                    id={`${idPrefix}-restore-tabs-label`}
+                    htmlFor={`${idPrefix}-restore-tabs`}
+                    className="settings-row-label"
+                  >
+                    Restore Tabs
+                  </label>
+                  <span className="settings-row-hint">
+                    Reopen previously open files on startup.
+                  </span>
+                </div>
+                <ToggleSwitch
+                  id={`${idPrefix}-restore-tabs`}
+                  labelledBy={`${idPrefix}-restore-tabs-label`}
+                  checked={settings.restoreTabs}
+                  onChange={(restoreTabs) => update({ restoreTabs })}
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <label
+                    id={`${idPrefix}-open-external-links-label`}
+                    htmlFor={`${idPrefix}-open-external-links`}
+                    className="settings-row-label"
+                  >
+                    Open External Links
+                  </label>
+                  <span className="settings-row-hint">
+                    Open http/https links in your default browser.
+                  </span>
+                </div>
+                <ToggleSwitch
+                  id={`${idPrefix}-open-external-links`}
+                  labelledBy={`${idPrefix}-open-external-links-label`}
+                  checked={settings.openExternalLinks}
+                  onChange={(openExternalLinks) =>
+                    update({ openExternalLinks })
+                  }
+                />
+              </div>
+            </>
+          )}
+
+          {activeTab === "editor" && (
+            <>
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <label
+                    id={`${idPrefix}-line-numbers-label`}
+                    htmlFor={`${idPrefix}-line-numbers`}
+                    className="settings-row-label"
+                  >
+                    Line Numbers
+                  </label>
+                  <span className="settings-row-hint">
+                    Show line numbers in the split editor gutter.
+                  </span>
+                </div>
+                <ToggleSwitch
+                  id={`${idPrefix}-line-numbers`}
+                  labelledBy={`${idPrefix}-line-numbers-label`}
+                  checked={settings.lineNumbers}
+                  onChange={(lineNumbers) => update({ lineNumbers })}
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <label
+                    id={`${idPrefix}-word-wrap-label`}
+                    htmlFor={`${idPrefix}-word-wrap`}
+                    className="settings-row-label"
+                  >
+                    Word Wrap
+                  </label>
+                  <span className="settings-row-hint">
+                    Wrap long lines inside the Markdown editor.
+                  </span>
+                </div>
+                <ToggleSwitch
+                  id={`${idPrefix}-word-wrap`}
+                  labelledBy={`${idPrefix}-word-wrap-label`}
+                  checked={settings.wordWrap}
+                  onChange={(wordWrap) => update({ wordWrap })}
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span
+                    id={`${idPrefix}-tab-size-label`}
+                    className="settings-row-label"
+                  >
+                    Tab Size
+                  </span>
+                  <span className="settings-row-hint">
+                    Number of spaces inserted per indentation level.
+                  </span>
+                </div>
+                <SegmentedControl
+                  labelledBy={`${idPrefix}-tab-size-label`}
+                  value={settings.tabSize}
+                  options={TAB_SIZE_OPTIONS}
+                  onChange={(tabSize) => update({ tabSize })}
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <label
+                    id={`${idPrefix}-auto-save-label`}
+                    htmlFor={`${idPrefix}-auto-save`}
+                    className="settings-row-label"
+                  >
+                    Auto-save
+                  </label>
+                  <span className="settings-row-hint">
+                    Automatically save edits after a brief pause.
+                  </span>
+                </div>
+                <ToggleSwitch
+                  id={`${idPrefix}-auto-save`}
+                  labelledBy={`${idPrefix}-auto-save-label`}
+                  checked={settings.autoSave}
+                  onChange={(autoSave) => update({ autoSave })}
+                />
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="settings-footer">
           <button
             type="button"
             className="btn-secondary"
             onClick={handleReset}
           >
             <RotateCcw size={15} aria-hidden="true" />
-            <span>Reset to Defaults</span>
+            <span>Reset to defaults</span>
           </button>
 
           <button type="button" className="btn-primary" onClick={onClose}>

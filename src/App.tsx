@@ -898,17 +898,13 @@ export function App({
     [closeTabById, clearPendingDiskChange],
   );
 
-  const handleCycleTheme = useCallback(() => {
+  const handleToggleTheme = useCallback(() => {
+    const nextTheme = resolvedTheme === "dark" ? "light" : "dark";
     setSettings((prev) => ({
       ...prev,
-      theme:
-        prev.theme === "light"
-          ? "dark"
-          : prev.theme === "dark"
-            ? "system"
-            : "light",
+      theme: nextTheme,
     }));
-  }, []);
+  }, [resolvedTheme]);
 
   const handleChangeZoom = useCallback((nextZoom: number) => {
     setSettings((prev) => ({
@@ -1331,6 +1327,7 @@ export function App({
         mode={activeTab?.mode ?? "reader"}
         isOutlineOpen={isOutlineOpen && activeTab !== null}
         isSearchOpen={isSearchOpen && activeTab !== null}
+        resolvedTheme={resolvedTheme}
         themePreference={themePreference}
         zoom={settings.zoom}
         onChangeZoom={handleChangeZoom}
@@ -1343,7 +1340,7 @@ export function App({
         }}
         onToggleOutline={() => setIsOutlineOpen((prev) => !prev)}
         onToggleSearch={handleToggleSearch}
-        onCycleTheme={handleCycleTheme}
+        onToggleTheme={handleToggleTheme}
         onOpenSettings={handleSettingsClick}
         exportMenuSlot={resolvedExportMenuSlot}
       />

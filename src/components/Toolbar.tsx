@@ -6,7 +6,6 @@ import {
   FolderOpen,
   ListTree,
   Minus,
-  Monitor,
   Moon,
   Plus,
   Save,
@@ -24,6 +23,7 @@ import {
 import type { TabMode } from "../state/tabs.ts";
 
 export type ThemePreference = "light" | "dark" | "system";
+export type ResolvedTheme = "light" | "dark";
 
 export interface ToolbarProps {
   hasActiveTab: boolean;
@@ -31,7 +31,8 @@ export interface ToolbarProps {
   mode: TabMode;
   isOutlineOpen: boolean;
   isSearchOpen: boolean;
-  themePreference: ThemePreference;
+  resolvedTheme: ResolvedTheme;
+  themePreference?: ThemePreference;
   zoom: number;
   onChangeZoom: (zoom: number) => void;
   onOpenFile: () => void;
@@ -39,16 +40,16 @@ export interface ToolbarProps {
   onToggleMode: () => void;
   onToggleOutline: () => void;
   onToggleSearch: () => void;
-  onCycleTheme: () => void;
+  onToggleTheme?: () => void;
+  onCycleTheme?: () => void;
   onOpenSettings: () => void;
   onOpenExport?: () => void;
   exportMenuSlot?: ReactNode;
 }
 
-const THEME_LABELS: Record<ThemePreference, string> = {
-  light: "Theme: Light (click to switch to Dark)",
-  dark: "Theme: Dark (click to switch to System)",
-  system: "Theme: System (click to switch to Light)",
+const THEME_LABELS: Record<ResolvedTheme, string> = {
+  light: "Switch to Dark theme",
+  dark: "Switch to Light theme",
 };
 
 export function Toolbar({
@@ -57,7 +58,7 @@ export function Toolbar({
   mode,
   isOutlineOpen,
   isSearchOpen,
-  themePreference,
+  resolvedTheme,
   zoom,
   onChangeZoom,
   onOpenFile,
@@ -65,6 +66,7 @@ export function Toolbar({
   onToggleMode,
   onToggleOutline,
   onToggleSearch,
+  onToggleTheme,
   onCycleTheme,
   onOpenSettings,
   onOpenExport,
@@ -101,14 +103,14 @@ export function Toolbar({
     };
   }, [isZoomOpen]);
 
+  const handleThemeToggle = onToggleTheme ?? onCycleTheme;
+  const themeLabel = THEME_LABELS[resolvedTheme];
+
   const renderThemeIcon = () => {
-    if (themePreference === "light") {
+    if (resolvedTheme === "dark") {
       return <Sun size={16} aria-hidden="true" />;
     }
-    if (themePreference === "dark") {
-      return <Moon size={16} aria-hidden="true" />;
-    }
-    return <Monitor size={16} aria-hidden="true" />;
+    return <Moon size={16} aria-hidden="true" />;
   };
 
   return (
@@ -287,9 +289,9 @@ export function Toolbar({
         <button
           type="button"
           className="toolbar-btn toolbar-icon-btn"
-          onClick={onCycleTheme}
-          aria-label={THEME_LABELS[themePreference]}
-          title={THEME_LABELS[themePreference]}
+          onClick={handleThemeToggle}
+          aria-label={themeLabel}
+          title={themeLabel}
         >
           {renderThemeIcon()}
         </button>
