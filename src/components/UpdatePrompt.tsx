@@ -52,9 +52,9 @@ export function UpdatePrompt({
         </button>
       </div>
 
-      {trimmedBody.length > 0 && (
-        <div className="update-prompt-notes">{trimmedBody}</div>
-      )}
+      <div className="update-prompt-notes">
+        {trimmedBody.length > 0 ? trimmedBody : "No release notes provided."}
+      </div>
 
       {errorMessage && (
         <p className="update-prompt-error" role="alert">

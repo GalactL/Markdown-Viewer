@@ -393,6 +393,7 @@ export function App({
   const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdate | null>(
     null,
   );
+  const [isUpdatePromptOpen, setIsUpdatePromptOpen] = useState<boolean>(false);
   const [isCheckingForUpdates, setIsCheckingForUpdates] =
     useState<boolean>(false);
   const [updateCheckStatus, setUpdateCheckStatus] = useState<string | null>(
@@ -1083,7 +1084,7 @@ export function App({
   }, [availableUpdate]);
 
   const handleLaterUpdate = useCallback(() => {
-    setAvailableUpdate(null);
+    setIsUpdatePromptOpen(false);
     setUpdateInstallError(null);
   }, []);
 
@@ -1092,6 +1093,7 @@ export function App({
       setSkippedUpdateVersion(availableUpdate.version);
     }
     setAvailableUpdate(null);
+    setIsUpdatePromptOpen(false);
     setUpdateInstallError(null);
   }, [availableUpdate]);
 
@@ -1462,6 +1464,8 @@ export function App({
         onToggleTheme={handleToggleTheme}
         onOpenSettings={handleSettingsClick}
         exportMenuSlot={resolvedExportMenuSlot}
+        availableUpdateVersion={availableUpdate?.version ?? null}
+        onOpenUpdatePrompt={() => setIsUpdatePromptOpen(true)}
       />
 
       <TabBar
@@ -1739,9 +1743,14 @@ export function App({
         onCheckForUpdates={() => void handleCheckForUpdates()}
         updateCheckStatus={updateCheckStatus}
         isCheckingForUpdates={isCheckingForUpdates}
+        hasAvailableUpdate={availableUpdate !== null}
+        onOpenUpdatePrompt={() => {
+          setIsSettingsOpen(false);
+          setIsUpdatePromptOpen(true);
+        }}
       />
 
-      {availableUpdate && (
+      {availableUpdate && isUpdatePromptOpen && (
         <UpdatePrompt
           version={availableUpdate.version}
           body={availableUpdate.body}

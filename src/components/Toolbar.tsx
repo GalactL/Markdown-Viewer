@@ -21,6 +21,7 @@ import {
   clampZoom,
 } from "../state/settings.ts";
 import type { TabMode } from "../state/tabs.ts";
+import { formatUpdateVersion } from "../state/updater.ts";
 
 export type ThemePreference = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
@@ -45,6 +46,8 @@ export interface ToolbarProps {
   onOpenSettings: () => void;
   onOpenExport?: () => void;
   exportMenuSlot?: ReactNode;
+  availableUpdateVersion?: string | null;
+  onOpenUpdatePrompt?: () => void;
 }
 
 const THEME_LABELS: Record<ResolvedTheme, string> = {
@@ -71,6 +74,8 @@ export function Toolbar({
   onOpenSettings,
   onOpenExport,
   exportMenuSlot,
+  availableUpdateVersion = null,
+  onOpenUpdatePrompt,
 }: ToolbarProps) {
   const [isZoomOpen, setIsZoomOpen] = useState(false);
   const zoomPopoverRef = useRef<HTMLDivElement>(null);
@@ -295,6 +300,19 @@ export function Toolbar({
         >
           {renderThemeIcon()}
         </button>
+
+        {availableUpdateVersion && (
+          <button
+            type="button"
+            className="toolbar-update-pill"
+            onClick={onOpenUpdatePrompt}
+            aria-label={`Update ${formatUpdateVersion(availableUpdateVersion)} available`}
+            title={`Update ${formatUpdateVersion(availableUpdateVersion)} available — view patch notes`}
+          >
+            <Download size={13} aria-hidden="true" />
+            <span>Update {formatUpdateVersion(availableUpdateVersion)}</span>
+          </button>
+        )}
 
         <button
           type="button"

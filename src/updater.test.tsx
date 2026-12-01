@@ -34,6 +34,7 @@ import {
 } from "./state/updater.ts";
 import { UpdatePrompt } from "./components/UpdatePrompt.tsx";
 import { SettingsModal } from "./components/SettingsModal.tsx";
+import { Toolbar } from "./components/Toolbar.tsx";
 import { DEFAULT_SETTINGS, type AppSettings } from "./state/settings.ts";
 
 let activeRoot: Root | null = null;
@@ -346,5 +347,81 @@ describe("SettingsModal updater controls", () => {
       checkBtn!.click();
     });
     expect(onCheckForUpdates).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Toolbar update pill and UpdatePrompt patch notes", () => {
+  it("renders .toolbar-update-pill when availableUpdateVersion is set and calls onOpenUpdatePrompt on click", () => {
+    const onOpenUpdatePrompt = vi.fn();
+    const container = mount(
+      <Toolbar
+        hasActiveTab={false}
+        isDirty={false}
+        mode="reader"
+        isOutlineOpen={false}
+        isSearchOpen={false}
+        resolvedTheme="light"
+        zoom={100}
+        onChangeZoom={vi.fn()}
+        onOpenFile={vi.fn()}
+        onSaveFile={vi.fn()}
+        onToggleMode={vi.fn()}
+        onToggleOutline={vi.fn()}
+        onToggleSearch={vi.fn()}
+        onOpenSettings={vi.fn()}
+        availableUpdateVersion="0.3.0"
+        onOpenUpdatePrompt={onOpenUpdatePrompt}
+      />,
+    );
+
+    const pill = container.querySelector<HTMLButtonElement>(".toolbar-update-pill");
+    expect(pill).toBeTruthy();
+    expect(pill!.textContent).toContain("Update v0.3.0");
+
+    act(() => {
+      pill!.click();
+    });
+    expect(onOpenUpdatePrompt).toHaveBeenCalledTimes(1);
+  });
+
+  it("displays patch notes body and fallback text when empty in UpdatePrompt", () => {
+    const containerWithNotes = mount(
+      <UpdatePrompt
+        version="0.3.0"
+        body="Added non-intrusive update pill."
+        isSelfUpdatable={true}
+        onUpdateAndRestart={vi.fn()}
+        onDownloadUpdate={vi.fn()}
+        onLater={vi.fn()}
+        onSkipVersion={vi.fn()}
+      />,
+    );
+
+    const notesEl = containerWithNotes.querySelector(".update-prompt-notes");
+    expect(notesEl).toBeTruthy();
+    expect(notesEl!.textContent).toBe("Added non-intrusive update pill.");
+
+    act(() => {
+      activeRoot!.unmount();
+    });
+    activeRoot = null;
+    activeContainer?.remove();
+    activeContainer = null;
+
+    const containerEmptyNotes = mount(
+      <UpdatePrompt
+        version="0.3.0"
+        body="   "
+        isSelfUpdatable={true}
+        onUpdateAndRestart={vi.fn()}
+        onDownloadUpdate={vi.fn()}
+        onLater={vi.fn()}
+        onSkipVersion={vi.fn()}
+      />,
+    );
+
+    const fallbackNotesEl = containerEmptyNotes.querySelector(".update-prompt-notes");
+    expect(fallbackNotesEl).toBeTruthy();
+    expect(fallbackNotesEl!.textContent).toBe("No release notes provided.");
   });
 });

@@ -28,6 +28,8 @@ export interface SettingsModalProps {
   onCheckForUpdates?: () => void;
   updateCheckStatus?: string | null;
   isCheckingForUpdates?: boolean;
+  hasAvailableUpdate?: boolean;
+  onOpenUpdatePrompt?: () => void;
 }
 
 type SettingsTabId = "appearance" | "behavior" | "editor";
@@ -150,6 +152,8 @@ export function SettingsModal({
   onCheckForUpdates,
   updateCheckStatus = null,
   isCheckingForUpdates = false,
+  hasAvailableUpdate = false,
+  onOpenUpdatePrompt,
 }: SettingsModalProps) {
   const idPrefix = useId();
   const titleId = `${idPrefix}-settings-title`;
@@ -557,14 +561,25 @@ export function SettingsModal({
                     </span>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className="btn-secondary settings-update-btn"
-                  disabled={isCheckingForUpdates}
-                  onClick={() => onCheckForUpdates?.()}
-                >
-                  Check for updates
-                </button>
+                <div className="settings-update-actions">
+                  {hasAvailableUpdate && onOpenUpdatePrompt && (
+                    <button
+                      type="button"
+                      className="btn-secondary settings-update-btn"
+                      onClick={onOpenUpdatePrompt}
+                    >
+                      View patch notes
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-secondary settings-update-btn"
+                    disabled={isCheckingForUpdates}
+                    onClick={() => onCheckForUpdates?.()}
+                  >
+                    Check for updates
+                  </button>
+                </div>
               </div>
             </>
           )}
