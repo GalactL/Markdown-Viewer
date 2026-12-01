@@ -29,6 +29,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": "all",
     "publisher": "GalactL",
     "homepage": "https://github.com/GalactL/Markdown-Viewer",
@@ -70,5 +71,13 @@
         "role": "Editor"
       }
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [
+        "https://github.com/GalactL/Markdown-Viewer/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

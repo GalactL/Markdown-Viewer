@@ -313,10 +313,10 @@ describe("SettingsModal redesign", () => {
     const behaviorSwitches = Array.from(
       container.querySelectorAll<HTMLButtonElement>('button[role="switch"]'),
     );
-    expect(behaviorSwitches).toHaveLength(3);
+    expect(behaviorSwitches).toHaveLength(4);
     expect(
       behaviorSwitches.map((sw) => sw.getAttribute("aria-checked")),
-    ).toEqual(["true", "true", "true"]);
+    ).toEqual(["true", "true", "true", "true"]);
 
     for (const sw of behaviorSwitches) {
       act(() => {
@@ -325,7 +325,7 @@ describe("SettingsModal redesign", () => {
     }
     expect(
       behaviorSwitches.map((sw) => sw.getAttribute("aria-checked")),
-    ).toEqual(["false", "false", "false"]);
+    ).toEqual(["false", "false", "false", "false"]);
 
     // Editor tab: Switches & Tab Size segmented control
     act(() => {

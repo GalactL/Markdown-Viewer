@@ -10,6 +10,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(commands::InitialFiles(Mutex::new(initial)))
         .manage(watcher::WatcherState::default())
         .invoke_handler(tauri::generate_handler![
@@ -18,6 +20,7 @@ pub fn run() {
             commands::get_initial_files,
             commands::open_external_url,
             commands::reveal_in_folder,
+            commands::is_self_updatable,
             watcher::watch_file,
             watcher::unwatch_file,
         ])
