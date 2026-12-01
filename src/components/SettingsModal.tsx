@@ -2,6 +2,8 @@ import { useEffect, useId, type CSSProperties, type MouseEvent } from "react";
 import { RotateCcw, X } from "lucide-react";
 import {
   DEFAULT_SETTINGS,
+  ZOOM_MAX,
+  ZOOM_MIN,
   normalizeSettings,
   type AppSettings,
   type DefaultModeSetting,
@@ -321,8 +323,8 @@ export function SettingsModal({
                 <input
                   id={`${idPrefix}-zoom`}
                   type="range"
-                  min={75}
-                  max={150}
+                  min={ZOOM_MIN}
+                  max={ZOOM_MAX}
                   step={5}
                   value={settings.zoom}
                   onChange={(event) =>
