@@ -55,6 +55,7 @@ import { ReaderView } from "./components/ReaderView.tsx";
 import { SearchBar } from "./components/SearchBar.tsx";
 import { SettingsModal } from "./components/SettingsModal.tsx";
 import { SplitEditor } from "./components/SplitEditor.tsx";
+import { StatusBar } from "./components/StatusBar.tsx";
 import { ContextMenu, type ContextMenuItem } from "./components/ContextMenu.tsx";
 
 export interface ContextMenuActions {
@@ -1722,6 +1723,12 @@ export function App({
           onClose={() => setContextMenu(null)}
         />
       )}
+      <StatusBar
+        hasActiveTab={Boolean(activeTab)}
+        content={activeTab?.content ?? ""}
+        zoom={settings.zoom}
+        onChangeZoom={handleChangeZoom}
+      />
     </div>
   );
 }

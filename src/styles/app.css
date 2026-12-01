@@ -1363,3 +1363,69 @@ label.settings-row-label {
     transition: none;
   }
 }
+
+/* Status bar */
+.app-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 25px;
+  padding: 0 0.75rem;
+  background-color: var(--bg-secondary);
+  border-top: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  line-height: 1;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.statusbar-left,
+.statusbar-right {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.statusbar-stat {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.statusbar-zoom-btn,
+.statusbar-zoom-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  padding: 0 0.35rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.statusbar-zoom-btn {
+  min-width: 18px;
+  padding: 0 0.25rem;
+}
+
+.statusbar-zoom-value {
+  min-width: 40px;
+  font-variant-numeric: tabular-nums;
+}
+
+.statusbar-zoom-btn:hover:not(:disabled),
+.statusbar-zoom-value:hover:not(:disabled) {
+  background-color: var(--bg-elevated);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+.statusbar-zoom-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
