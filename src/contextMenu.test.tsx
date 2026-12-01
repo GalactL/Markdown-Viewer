@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ContextMenu } from "./components/ContextMenu.tsx";
 import { TabBar } from "./components/TabBar.tsx";
+import {
+  buildRecentFileContextMenuItems,
+  buildTabContextMenuItems,
+} from "./App.tsx";
 import type { TabItem } from "./state/tabs.ts";
 
 let activeRoot: Root | null = null;
@@ -153,5 +159,117 @@ describe("TabBar context menu", () => {
 
     expect(onTabContextMenu).toHaveBeenCalledTimes(1);
     expect(onTabContextMenu).toHaveBeenCalledWith(tab, { x: 240, y: 85 });
+  });
+});
+
+describe("Context menu item builders", () => {
+  it("enables reveal, copy, and close for a saved tab and invokes actions", () => {
+    const revealInFolder = vi.fn();
+    const copyPath = vi.fn();
+    const onCloseTab = vi.fn();
+    const onCloseMenu = vi.fn();
+
+    const items = buildTabContextMenuItems(
+      { id: "tab-saved", path: "C:/docs/notes.md" },
+      {
+        isTauri: true,
+        revealInFolder,
+        copyPath,
+        onCloseTab,
+      },
+    );
+
+    const container = mount(
+      <ContextMenu x={10} y={20} onClose={onCloseMenu} items={items} />,
+    );
+
+    const buttons = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    );
+    expect(buttons.map((btn) => btn.textContent)).toEqual([
+      "Open containing folder",
+      "Copy path",
+      "Close",
+    ]);
+    expect(buttons.every((btn) => !btn.disabled)).toBe(true);
+
+    act(() => {
+      buttons[0].click();
+      buttons[1].click();
+      buttons[2].click();
+    });
+
+    expect(revealInFolder).toHaveBeenCalledWith("C:/docs/notes.md");
+    expect(copyPath).toHaveBeenCalledWith("C:/docs/notes.md");
+    expect(onCloseTab).toHaveBeenCalledWith("tab-saved");
+  });
+
+  it("disables reveal and copy for an unsaved tab while keeping Close enabled", () => {
+    const revealInFolder = vi.fn();
+    const copyPath = vi.fn();
+    const onCloseTab = vi.fn();
+
+    const items = buildTabContextMenuItems(
+      { id: "tab-unsaved", path: null },
+      {
+        isTauri: true,
+        revealInFolder,
+        copyPath,
+        onCloseTab,
+      },
+    );
+
+    const container = mount(
+      <ContextMenu x={10} y={20} onClose={vi.fn()} items={items} />,
+    );
+
+    const buttons = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    );
+    expect(buttons[0].disabled).toBe(true);
+    expect(buttons[1].disabled).toBe(true);
+    expect(buttons[2].disabled).toBe(false);
+
+    act(() => {
+      buttons[0].click();
+      buttons[1].click();
+      buttons[2].click();
+    });
+
+    expect(revealInFolder).not.toHaveBeenCalled();
+    expect(copyPath).not.toHaveBeenCalled();
+    expect(onCloseTab).toHaveBeenCalledWith("tab-unsaved");
+  });
+
+  it("builds recent-file context menu items and invokes reveal and copy", () => {
+    const revealInFolder = vi.fn();
+    const copyPath = vi.fn();
+
+    const items = buildRecentFileContextMenuItems("C:/docs/recent.md", {
+      isTauri: true,
+      revealInFolder,
+      copyPath,
+    });
+
+    const container = mount(
+      <ContextMenu x={30} y={40} onClose={vi.fn()} items={items} />,
+    );
+
+    const buttons = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    );
+    expect(buttons.map((btn) => btn.textContent)).toEqual([
+      "Open containing folder",
+      "Copy path",
+    ]);
+    expect(buttons.every((btn) => !btn.disabled)).toBe(true);
+
+    act(() => {
+      buttons[0].click();
+      buttons[1].click();
+    });
+
+    expect(revealInFolder).toHaveBeenCalledWith("C:/docs/recent.md");
+    expect(copyPath).toHaveBeenCalledWith("C:/docs/recent.md");
   });
 });

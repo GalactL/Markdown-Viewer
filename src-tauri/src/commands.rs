@@ -128,7 +128,10 @@ pub fn reveal_in_folder(path: String) -> Result<(), String> {
 
     #[cfg(all(unix, not(target_os = "macos")))]
     let spawn_result = {
-        let parent_dir = target.parent().unwrap_or_else(|| Path::new("."));
+        let parent_dir = match target.parent() {
+            Some(p) if !p.as_os_str().is_empty() => p,
+            _ => Path::new("."),
+        };
         Command::new("xdg-open").arg(parent_dir).spawn()
     };
 

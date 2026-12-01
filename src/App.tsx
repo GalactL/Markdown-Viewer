@@ -54,6 +54,69 @@ import { SearchBar } from "./components/SearchBar.tsx";
 import { SettingsModal } from "./components/SettingsModal.tsx";
 import { SplitEditor } from "./components/SplitEditor.tsx";
 import { ContextMenu, type ContextMenuItem } from "./components/ContextMenu.tsx";
+
+export interface ContextMenuActions {
+  isTauri: boolean;
+  revealInFolder: (path: string) => void;
+  copyPath: (path: string) => void;
+}
+
+export function buildTabContextMenuItems(
+  tab: Pick<TabItem, "id" | "path">,
+  actions: ContextMenuActions & { onCloseTab: (tabId: string) => void },
+): ContextMenuItem[] {
+  const tabPath = tab.path;
+  return [
+    {
+      id: "reveal-in-folder",
+      label: "Open containing folder",
+      disabled: tabPath === null || !actions.isTauri,
+      onSelect: () => {
+        if (tabPath) {
+          actions.revealInFolder(tabPath);
+        }
+      },
+    },
+    {
+      id: "copy-path",
+      label: "Copy path",
+      disabled: tabPath === null,
+      onSelect: () => {
+        if (tabPath) {
+          actions.copyPath(tabPath);
+        }
+      },
+    },
+    {
+      id: "close-tab",
+      label: "Close",
+      onSelect: () => actions.onCloseTab(tab.id),
+    },
+  ];
+}
+
+export function buildRecentFileContextMenuItems(
+  filePath: string,
+  actions: ContextMenuActions,
+): ContextMenuItem[] {
+  return [
+    {
+      id: "reveal-in-folder",
+      label: "Open containing folder",
+      disabled: !actions.isTauri,
+      onSelect: () => {
+        actions.revealInFolder(filePath);
+      },
+    },
+    {
+      id: "copy-path",
+      label: "Copy path",
+      onSelect: () => {
+        actions.copyPath(filePath);
+      },
+    },
+  ];
+}
 import { TabBar } from "./components/TabBar.tsx";
 import { Toolbar, type ThemePreference } from "./components/Toolbar.tsx";
 
@@ -1199,37 +1262,36 @@ export function App({
         onSelectTab={selectTab}
         onCloseTab={handleRequestCloseTab}
         onTabContextMenu={(tab, position) => {
-          const tabPath = tab.path;
           setContextMenu({
             x: position.x,
             y: position.y,
-            items: [
-              {
-                id: "reveal-in-folder",
-                label: "Open containing folder",
-                disabled: tabPath === null || !isTauriRuntime(),
-                onSelect: () => {
-                  if (tabPath) {
-                    void invoke("reveal_in_folder", { path: tabPath });
-                  }
-                },
+            items: buildTabContextMenuItems(tab, {
+              isTauri: isTauriRuntime(),
+              revealInFolder: (targetPath) => {
+                void invoke("reveal_in_folder", { path: targetPath }).catch(
+                  (err: unknown) => {
+                    setStatusMessage(
+                      err instanceof Error
+                        ? err.message
+                        : `Failed to open folder: ${String(err)}`,
+                    );
+                  },
+                );
               },
-              {
-                id: "copy-path",
-                label: "Copy path",
-                disabled: tabPath === null,
-                onSelect: () => {
-                  if (tabPath) {
-                    void navigator.clipboard?.writeText(tabPath);
-                  }
-                },
+              copyPath: (targetPath) => {
+                const writePromise = navigator.clipboard?.writeText(targetPath);
+                if (writePromise) {
+                  void writePromise.catch((err: unknown) => {
+                    setStatusMessage(
+                      err instanceof Error
+                        ? err.message
+                        : `Failed to copy path: ${String(err)}`,
+                    );
+                  });
+                }
               },
-              {
-                id: "close-tab",
-                label: "Close",
-                onSelect: () => handleRequestCloseTab(tab.id),
-              },
-            ],
+              onCloseTab: handleRequestCloseTab,
+            }),
           });
         }}
       />
@@ -1389,25 +1451,33 @@ export function App({
                           setContextMenu({
                             x: event.clientX,
                             y: event.clientY,
-                            items: [
-                              {
-                                id: "reveal-in-folder",
-                                label: "Open containing folder",
-                                disabled: !isTauriRuntime(),
-                                onSelect: () => {
-                                  void invoke("reveal_in_folder", {
-                                    path: file.path,
+                            items: buildRecentFileContextMenuItems(file.path, {
+                              isTauri: isTauriRuntime(),
+                              revealInFolder: (targetPath) => {
+                                void invoke("reveal_in_folder", {
+                                  path: targetPath,
+                                }).catch((err: unknown) => {
+                                  setStatusMessage(
+                                    err instanceof Error
+                                      ? err.message
+                                      : `Failed to open folder: ${String(err)}`,
+                                  );
+                                });
+                              },
+                              copyPath: (targetPath) => {
+                                const writePromise =
+                                  navigator.clipboard?.writeText(targetPath);
+                                if (writePromise) {
+                                  void writePromise.catch((err: unknown) => {
+                                    setStatusMessage(
+                                      err instanceof Error
+                                        ? err.message
+                                        : `Failed to copy path: ${String(err)}`,
+                                    );
                                   });
-                                },
+                                }
                               },
-                              {
-                                id: "copy-path",
-                                label: "Copy path",
-                                onSelect: () => {
-                                  void navigator.clipboard?.writeText(file.path);
-                                },
-                              },
-                            ],
+                            }),
                           });
                         }}
                       >
