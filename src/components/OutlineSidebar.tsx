@@ -1,10 +1,12 @@
 import { PanelLeftClose } from "lucide-react";
 import type { HeadingItem } from "../markdown/headings.ts";
+import { getTranslations, type ResolvedLanguage } from "../i18n/translations.ts";
 
 export interface OutlineSidebarProps {
   headings: HeadingItem[];
   activeHeadingId?: string | null;
   isOpen: boolean;
+  language?: ResolvedLanguage;
   onSelectHeading: (id: string) => void;
   onClose: () => void;
 }
@@ -13,6 +15,7 @@ export function OutlineSidebar({
   headings,
   activeHeadingId,
   isOpen,
+  language = "en",
   onSelectHeading,
   onClose,
 }: OutlineSidebarProps) {
@@ -20,30 +23,31 @@ export function OutlineSidebar({
     return null;
   }
 
+  const t = getTranslations(language).outline;
   const minLevel =
     headings.length > 0
       ? Math.min(...headings.map((item) => item.level))
       : 1;
 
   return (
-    <aside className="outline-sidebar" aria-label="Document outline">
+    <aside className="outline-sidebar" aria-label={t.asideAria}>
       <div className="outline-header">
-        <span className="outline-title">Outline</span>
+        <span className="outline-title">{t.title}</span>
         <button
           type="button"
           className="outline-close-btn"
           onClick={onClose}
-          aria-label="Collapse outline sidebar"
-          title="Collapse outline (Ctrl+Shift+O)"
+          aria-label={t.collapseAria}
+          title={t.collapseTitle}
         >
           <PanelLeftClose size={15} aria-hidden="true" />
         </button>
       </div>
 
       {headings.length === 0 ? (
-        <p className="outline-empty">No headings in this document</p>
+        <p className="outline-empty">{t.empty}</p>
       ) : (
-        <nav className="outline-nav" aria-label="Headings">
+        <nav className="outline-nav" aria-label={t.headingsAria}>
           <ul className="outline-list">
             {headings.map((heading) => {
               const indent = Math.max(0, heading.level - minLevel);

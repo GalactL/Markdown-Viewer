@@ -1,9 +1,11 @@
 import { ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, clampZoom } from "../state/settings.ts";
+import { getTranslations, type ResolvedLanguage } from "../i18n/translations.ts";
 
 export interface StatusBarProps {
   hasActiveTab: boolean;
   content: string;
   zoom: number;
+  language?: ResolvedLanguage;
   onChangeZoom: (zoom: number) => void;
 }
 
@@ -24,22 +26,21 @@ export function StatusBar({
   hasActiveTab,
   content,
   zoom,
+  language = "en",
   onChangeZoom,
 }: StatusBarProps) {
+  const t = getTranslations(language).statusBar;
   const { words, lines } = hasActiveTab
     ? computeDocumentStats(content)
     : { words: 0, lines: 0 };
 
   return (
-    <footer className="app-statusbar" aria-label="Status bar">
+    <footer className="app-statusbar" aria-label={t.ariaLabel}>
       <div className="statusbar-left">
         {hasActiveTab ? (
-          <span className="statusbar-stat">
-            {words} {words === 1 ? "word" : "words"} · {lines}{" "}
-            {lines === 1 ? "line" : "lines"}
-          </span>
+          <span className="statusbar-stat">{t.stats(words, lines)}</span>
         ) : (
-          <span className="statusbar-stat">Ctrl+Wheel / Ctrl+± to zoom</span>
+          <span className="statusbar-stat">{t.zoomHint}</span>
         )}
       </div>
 
@@ -47,8 +48,8 @@ export function StatusBar({
         <button
           type="button"
           className="statusbar-zoom-btn"
-          aria-label="Zoom out"
-          title="Zoom out (Ctrl+-)"
+          aria-label={t.zoomOutAria}
+          title={t.zoomOutTitle}
           disabled={zoom <= ZOOM_MIN}
           onClick={() => onChangeZoom(clampZoom(zoom - ZOOM_STEP))}
         >
@@ -57,8 +58,8 @@ export function StatusBar({
         <button
           type="button"
           className="statusbar-zoom-value"
-          aria-label="Reset zoom to 100%"
-          title="Reset zoom (Ctrl+0) · Ctrl+Wheel to zoom"
+          aria-label={t.zoomResetAria}
+          title={t.zoomResetTitle}
           disabled={zoom === 100}
           onClick={() => onChangeZoom(100)}
         >
@@ -67,8 +68,8 @@ export function StatusBar({
         <button
           type="button"
           className="statusbar-zoom-btn"
-          aria-label="Zoom in"
-          title="Zoom in (Ctrl+=)"
+          aria-label={t.zoomInAria}
+          title={t.zoomInTitle}
           disabled={zoom >= ZOOM_MAX}
           onClick={() => onChangeZoom(clampZoom(zoom + ZOOM_STEP))}
         >

@@ -1,4 +1,5 @@
 export type ThemeSetting = "light" | "dark" | "system";
+export type LanguageSetting = "system" | "en" | "fr";
 export type FontFamilySetting = "sans" | "serif" | "mono";
 export type MaxWidthSetting = "720px" | "900px" | "100%";
 export type DefaultModeSetting = "reader" | "split";
@@ -6,6 +7,7 @@ export type TabSizeSetting = 2 | 4;
 
 export interface AppSettings {
   theme: ThemeSetting;
+  language: LanguageSetting;
   fontFamily: FontFamilySetting;
   fontSize: number;
   lineHeight: number;
@@ -30,6 +32,7 @@ export const ZOOM_STEP = 10;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: "system",
+  language: "system",
   fontFamily: "sans",
   fontSize: 16,
   lineHeight: 1.65,
@@ -47,6 +50,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 const VALID_THEMES: ReadonlySet<string> = new Set(["light", "dark", "system"]);
+const VALID_LANGUAGES: ReadonlySet<string> = new Set(["system", "en", "fr"]);
 const VALID_FONT_FAMILIES: ReadonlySet<string> = new Set([
   "sans",
   "serif",
@@ -106,6 +110,11 @@ export function normalizeSettings(
       ? (input.theme as ThemeSetting)
       : DEFAULT_SETTINGS.theme;
 
+  const language: LanguageSetting =
+    typeof input.language === "string" && VALID_LANGUAGES.has(input.language)
+      ? (input.language as LanguageSetting)
+      : DEFAULT_SETTINGS.language;
+
   const fontFamily: FontFamilySetting =
     typeof input.fontFamily === "string" &&
     VALID_FONT_FAMILIES.has(input.fontFamily)
@@ -130,6 +139,7 @@ export function normalizeSettings(
 
   return {
     theme,
+    language,
     fontFamily,
     fontSize: clampNumber(input.fontSize, 12, 24, DEFAULT_SETTINGS.fontSize),
     lineHeight: clampNumber(

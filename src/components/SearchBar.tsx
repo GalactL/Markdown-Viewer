@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
+import { getTranslations, type ResolvedLanguage } from "../i18n/translations.ts";
 
 export interface SearchBarProps {
   isOpen: boolean;
@@ -7,6 +8,7 @@ export interface SearchBarProps {
   matchCount: number;
   activeMatchIndex: number;
   focusTrigger?: number;
+  language?: ResolvedLanguage;
   onQueryChange: (query: string) => void;
   onNext: () => void;
   onPrev: () => void;
@@ -19,6 +21,7 @@ export function SearchBar({
   matchCount,
   activeMatchIndex,
   focusTrigger = 0,
+  language = "en",
   onQueryChange,
   onNext,
   onPrev,
@@ -37,15 +40,16 @@ export function SearchBar({
     return null;
   }
 
+  const t = getTranslations(language).searchBar;
   const hasQuery = query.trim().length > 0;
   const statusLabel = !hasQuery
     ? ""
     : matchCount === 0
-      ? "0 results"
+      ? t.zeroResults
       : `${activeMatchIndex + 1} / ${matchCount}`;
 
   return (
-    <div className="search-bar" role="search" aria-label="Find in document">
+    <div className="search-bar" role="search" aria-label={t.ariaLabel}>
       <Search className="search-bar-icon" size={14} aria-hidden="true" />
       <input
         ref={inputRef}
@@ -66,8 +70,8 @@ export function SearchBar({
             }
           }
         }}
-        placeholder="Find in document…"
-        aria-label="Find in document"
+        placeholder={t.placeholder}
+        aria-label={t.ariaLabel}
         spellCheck={false}
       />
 
@@ -86,8 +90,8 @@ export function SearchBar({
           className="search-bar-btn"
           onClick={onPrev}
           disabled={matchCount === 0}
-          aria-label="Previous match (Shift+Enter)"
-          title="Previous match (Shift+Enter)"
+          aria-label={t.prevMatch}
+          title={t.prevMatch}
         >
           <ChevronUp size={15} aria-hidden="true" />
         </button>
@@ -96,8 +100,8 @@ export function SearchBar({
           className="search-bar-btn"
           onClick={onNext}
           disabled={matchCount === 0}
-          aria-label="Next match (Enter)"
-          title="Next match (Enter)"
+          aria-label={t.nextMatch}
+          title={t.nextMatch}
         >
           <ChevronDown size={15} aria-hidden="true" />
         </button>
@@ -105,8 +109,8 @@ export function SearchBar({
           type="button"
           className="search-bar-btn"
           onClick={onClose}
-          aria-label="Close search (Escape)"
-          title="Close (Escape)"
+          aria-label={t.closeAria}
+          title={t.closeTitle}
         >
           <X size={15} aria-hidden="true" />
         </button>
