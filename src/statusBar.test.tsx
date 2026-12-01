@@ -59,6 +59,10 @@ describe("StatusBar", () => {
 
     const stat = container.querySelector(".statusbar-stat");
     expect(stat?.textContent).toBe("0 words · 0 lines");
+    const reset = container.querySelector(
+      'button[aria-label="Reset zoom to 100%"]',
+    ) as HTMLButtonElement;
+    expect(reset.disabled).toBe(true);
   });
 
   it("displays word and line counts for multi-line markdown", () => {
@@ -105,6 +109,7 @@ describe("StatusBar", () => {
     ) as HTMLButtonElement;
 
     expect(reset.textContent).toBe("120%");
+    expect(reset.disabled).toBe(false);
     expect(zoomOut.disabled).toBe(false);
     expect(zoomIn.disabled).toBe(false);
 

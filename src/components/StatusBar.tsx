@@ -59,6 +59,7 @@ export function StatusBar({
           className="statusbar-zoom-value"
           aria-label="Reset zoom to 100%"
           title="Reset zoom (Ctrl+0) · Ctrl+Wheel to zoom"
+          disabled={zoom === 100}
           onClick={() => onChangeZoom(100)}
         >
           {zoom}%
