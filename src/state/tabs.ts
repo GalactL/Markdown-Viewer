@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type TabMode = "reader" | "split";
+export type TabMode = "reader" | "rich" | "split";
 
 export interface TabItem {
   id: string;
@@ -268,12 +268,26 @@ export function setTabMode(
   return changed ? { ...state, tabs: nextTabs } : state;
 }
 
+const MODE_CYCLE_ORDER: Record<TabMode, TabMode> = {
+  reader: "rich",
+  rich: "split",
+  split: "reader",
+};
+
 export function toggleTabMode(state: TabsState, id: string): TabsState {
   const target = state.tabs.find((tab) => tab.id === id);
   if (!target) {
     return state;
   }
   return setTabMode(state, id, target.mode === "reader" ? "split" : "reader");
+}
+
+export function cycleTabMode(state: TabsState, id: string): TabsState {
+  const target = state.tabs.find((tab) => tab.id === id);
+  if (!target) {
+    return state;
+  }
+  return setTabMode(state, id, MODE_CYCLE_ORDER[target.mode]);
 }
 
 export function setTabScrollTop(
@@ -410,6 +424,10 @@ export function useTabsStore() {
     setState((prev) => toggleTabMode(prev, id));
   }, []);
 
+  const cycleMode = useCallback((id: string) => {
+    setState((prev) => cycleTabMode(prev, id));
+  }, []);
+
   const updateScrollTop = useCallback((id: string, scrollTop: number) => {
     setState((prev) => setTabScrollTop(prev, id, scrollTop));
   }, []);
@@ -435,6 +453,7 @@ export function useTabsStore() {
     markSaved,
     setMode,
     toggleMode,
+    cycleMode,
     updateScrollTop,
     removeRecent,
     clearRecent,
