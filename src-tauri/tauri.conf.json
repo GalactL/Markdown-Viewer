@@ -74,7 +74,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFGODBGQ0UxNkRFMzQ0MjQKUldRa1JPTnQ0ZnlBcjY5emRGVG1iT0JEU2V4THFraFY3eHNDR2VhWGkvZlM0KzQybGxIR2xBVkgK",
       "endpoints": [
         "https://github.com/GalactL/Markdown-Viewer/releases/latest/download/latest.json"
       ]
