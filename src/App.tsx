@@ -55,6 +55,70 @@ import { ReaderView } from "./components/ReaderView.tsx";
 import { SearchBar } from "./components/SearchBar.tsx";
 import { SettingsModal } from "./components/SettingsModal.tsx";
 import { SplitEditor } from "./components/SplitEditor.tsx";
+import { ContextMenu, type ContextMenuItem } from "./components/ContextMenu.tsx";
+
+export interface ContextMenuActions {
+  isTauri: boolean;
+  revealInFolder: (path: string) => void;
+  copyPath: (path: string) => void;
+}
+
+export function buildTabContextMenuItems(
+  tab: Pick<TabItem, "id" | "path">,
+  actions: ContextMenuActions & { onCloseTab: (tabId: string) => void },
+): ContextMenuItem[] {
+  const tabPath = tab.path;
+  return [
+    {
+      id: "reveal-in-folder",
+      label: "Open containing folder",
+      disabled: tabPath === null || !actions.isTauri,
+      onSelect: () => {
+        if (tabPath) {
+          actions.revealInFolder(tabPath);
+        }
+      },
+    },
+    {
+      id: "copy-path",
+      label: "Copy path",
+      disabled: tabPath === null,
+      onSelect: () => {
+        if (tabPath) {
+          actions.copyPath(tabPath);
+        }
+      },
+    },
+    {
+      id: "close-tab",
+      label: "Close",
+      onSelect: () => actions.onCloseTab(tab.id),
+    },
+  ];
+}
+
+export function buildRecentFileContextMenuItems(
+  filePath: string,
+  actions: ContextMenuActions,
+): ContextMenuItem[] {
+  return [
+    {
+      id: "reveal-in-folder",
+      label: "Open containing folder",
+      disabled: !actions.isTauri,
+      onSelect: () => {
+        actions.revealInFolder(filePath);
+      },
+    },
+    {
+      id: "copy-path",
+      label: "Copy path",
+      onSelect: () => {
+        actions.copyPath(filePath);
+      },
+    },
+  ];
+}
 import { TabBar } from "./components/TabBar.tsx";
 import { Toolbar, type ThemePreference } from "./components/Toolbar.tsx";
 
@@ -310,6 +374,11 @@ export function App({
 
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    items: ContextMenuItem[];
+  } | null>(null);
   const [isPendingExit, setIsPendingExit] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -1284,6 +1353,39 @@ export function App({
         activeTabId={activeTabId}
         onSelectTab={selectTab}
         onCloseTab={handleRequestCloseTab}
+        onTabContextMenu={(tab, position) => {
+          setContextMenu({
+            x: position.x,
+            y: position.y,
+            items: buildTabContextMenuItems(tab, {
+              isTauri: isTauriRuntime(),
+              revealInFolder: (targetPath) => {
+                void invoke("reveal_in_folder", { path: targetPath }).catch(
+                  (err: unknown) => {
+                    setStatusMessage(
+                      err instanceof Error
+                        ? err.message
+                        : `Failed to open folder: ${String(err)}`,
+                    );
+                  },
+                );
+              },
+              copyPath: (targetPath) => {
+                const writePromise = navigator.clipboard?.writeText(targetPath);
+                if (writePromise) {
+                  void writePromise.catch((err: unknown) => {
+                    setStatusMessage(
+                      err instanceof Error
+                        ? err.message
+                        : `Failed to copy path: ${String(err)}`,
+                    );
+                  });
+                }
+              },
+              onCloseTab: handleRequestCloseTab,
+            }),
+          });
+        }}
       />
 
       {statusMessage && (
@@ -1433,7 +1535,44 @@ export function App({
                   </div>
                   <ul className="welcome-recent-list">
                     {recentFiles.map((file) => (
-                      <li key={file.path} className="welcome-recent-item">
+                      <li
+                        key={file.path}
+                        className="welcome-recent-item"
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          setContextMenu({
+                            x: event.clientX,
+                            y: event.clientY,
+                            items: buildRecentFileContextMenuItems(file.path, {
+                              isTauri: isTauriRuntime(),
+                              revealInFolder: (targetPath) => {
+                                void invoke("reveal_in_folder", {
+                                  path: targetPath,
+                                }).catch((err: unknown) => {
+                                  setStatusMessage(
+                                    err instanceof Error
+                                      ? err.message
+                                      : `Failed to open folder: ${String(err)}`,
+                                  );
+                                });
+                              },
+                              copyPath: (targetPath) => {
+                                const writePromise =
+                                  navigator.clipboard?.writeText(targetPath);
+                                if (writePromise) {
+                                  void writePromise.catch((err: unknown) => {
+                                    setStatusMessage(
+                                      err instanceof Error
+                                        ? err.message
+                                        : `Failed to copy path: ${String(err)}`,
+                                    );
+                                  });
+                                }
+                              },
+                            }),
+                          });
+                        }}
+                      >
                         <button
                           type="button"
                           className="welcome-recent-btn"
@@ -1577,6 +1716,14 @@ export function App({
             </div>
           </div>
         </div>
+      )}
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenu.items}
+          onClose={() => setContextMenu(null)}
+        />
       )}
     </div>
   );

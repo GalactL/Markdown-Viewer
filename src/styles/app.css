@@ -991,6 +991,58 @@ textarea:focus-visible,
   animation: ui-slide-in-up 180ms ease-out;
 }
 
+.context-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 190px;
+  padding: 0.3rem;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  animation: context-menu-in 120ms ease-out;
+}
+
+.context-menu-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-align: left;
+  padding: 0.425rem 0.65rem;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.context-menu-item:hover:not(:disabled),
+.context-menu-item:focus-visible:not(:disabled) {
+  background-color: var(--accent);
+  color: #ffffff;
+  outline: none;
+}
+
+.context-menu-item:disabled {
+  color: var(--text-muted);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@keyframes context-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .app-shell,
   .zoom-popover,
@@ -998,7 +1050,8 @@ textarea:focus-visible,
   .modal-backdrop,
   .settings-backdrop,
   .modal-card,
-  .settings-modal {
+  .settings-modal,
+  .context-menu {
     animation: none;
   }
 }

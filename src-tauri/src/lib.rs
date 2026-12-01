@@ -17,6 +17,7 @@ pub fn run() {
             commands::write_markdown_file,
             commands::get_initial_files,
             commands::open_external_url,
+            commands::reveal_in_folder,
             watcher::watch_file,
             watcher::unwatch_file,
         ])
