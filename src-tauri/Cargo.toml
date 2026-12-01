@@ -1,6 +1,6 @@
 [package]
 name = "markdown-viewer"
-version = "0.3.0"
+version = "0.4.0"
 description = "Cross-platform Markdown Viewer built with Tauri v2 and React"
 authors = ["Markdown-Viewer Contributors"]
 license = "MIT"
