@@ -25,6 +25,9 @@ export interface SettingsModalProps {
   onChange: (nextSettings: AppSettings) => void;
   onClose: () => void;
   onReset?: () => void;
+  onCheckForUpdates?: () => void;
+  updateCheckStatus?: string | null;
+  isCheckingForUpdates?: boolean;
 }
 
 type SettingsTabId = "appearance" | "behavior" | "editor";
@@ -144,6 +147,9 @@ export function SettingsModal({
   onChange,
   onClose,
   onReset,
+  onCheckForUpdates,
+  updateCheckStatus = null,
+  isCheckingForUpdates = false,
 }: SettingsModalProps) {
   const idPrefix = useId();
   const titleId = `${idPrefix}-settings-title`;
@@ -510,6 +516,55 @@ export function SettingsModal({
                     update({ openExternalLinks })
                   }
                 />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <label
+                    id={`${idPrefix}-check-updates-label`}
+                    htmlFor={`${idPrefix}-check-updates`}
+                    className="settings-row-label"
+                  >
+                    Check for updates on startup
+                  </label>
+                  <span className="settings-row-hint">
+                    Automatically check for new versions when launching the app.
+                  </span>
+                </div>
+                <ToggleSwitch
+                  id={`${idPrefix}-check-updates`}
+                  labelledBy={`${idPrefix}-check-updates-label`}
+                  checked={settings.checkUpdatesOnStartup}
+                  onChange={(checkUpdatesOnStartup) =>
+                    update({ checkUpdatesOnStartup })
+                  }
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-label">Updates</span>
+                  <span className="settings-row-hint">
+                    Check GitHub Releases for a newer version.
+                  </span>
+                  {updateCheckStatus && (
+                    <span
+                      className="settings-update-status"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      {updateCheckStatus}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary settings-update-btn"
+                  disabled={isCheckingForUpdates}
+                  onClick={() => onCheckForUpdates?.()}
+                >
+                  Check for updates
+                </button>
               </div>
             </>
           )}

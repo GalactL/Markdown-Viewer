@@ -140,6 +140,11 @@ pub fn reveal_in_folder(path: String) -> Result<(), String> {
         .map_err(|e| format!("Failed to reveal '{trimmed}' in folder: {e}"))
 }
 
+#[tauri::command]
+pub fn is_self_updatable() -> bool {
+    cfg!(not(target_os = "linux")) || std::env::var_os("APPIMAGE").is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,5 +211,14 @@ mod tests {
         assert!(reveal_in_folder("".to_string()).is_err());
         assert!(reveal_in_folder("   ".to_string()).is_err());
         assert!(reveal_in_folder("Z:\\definitely-missing-dir-12345\\missing.md".to_string()).is_err());
+    }
+
+    #[test]
+    fn is_self_updatable_matches_platform_and_appimage_env() {
+        #[cfg(not(target_os = "linux"))]
+        assert!(is_self_updatable());
+
+        #[cfg(target_os = "linux")]
+        assert_eq!(is_self_updatable(), std::env::var_os("APPIMAGE").is_some());
     }
 }

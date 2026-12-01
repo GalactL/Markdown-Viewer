@@ -93,6 +93,7 @@ describe("settings state & persistence", () => {
       defaultMode: "split",
       restoreTabs: false,
       openExternalLinks: false,
+      checkUpdatesOnStartup: false,
       lineNumbers: false,
       wordWrap: false,
       tabSize: 4,
@@ -133,5 +134,18 @@ describe("settings state & persistence", () => {
     expect(style.getPropertyValue("--md-font-size")).toBe("20px");
     expect(style.getPropertyValue("--md-line-height")).toBe("1.85");
     expect(style.getPropertyValue("--md-max-width")).toBe("100%");
+  });
+
+  it("defaults checkUpdatesOnStartup to true and normalizes invalid values", () => {
+    expect(DEFAULT_SETTINGS.checkUpdatesOnStartup).toBe(true);
+    expect(normalizeSettings({}).checkUpdatesOnStartup).toBe(true);
+    expect(
+      normalizeSettings({ checkUpdatesOnStartup: false }).checkUpdatesOnStartup,
+    ).toBe(false);
+    expect(
+      normalizeSettings({
+        checkUpdatesOnStartup: "yes" as unknown as boolean,
+      }).checkUpdatesOnStartup,
+    ).toBe(true);
   });
 });
