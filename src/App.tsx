@@ -49,6 +49,13 @@ import {
   type AppSettings,
 } from "./state/settings.ts";
 import { useTabsStore, type TabItem } from "./state/tabs.ts";
+import {
+  STARTUP_UPDATE_CHECK_DELAY_MS,
+  checkForAppUpdate,
+  formatUpdateVersion,
+  setSkippedUpdateVersion,
+  type AvailableUpdate,
+} from "./state/updater.ts";
 import { ConflictBanner } from "./components/ConflictBanner.tsx";
 import { OutlineSidebar } from "./components/OutlineSidebar.tsx";
 import { ReaderView } from "./components/ReaderView.tsx";
@@ -57,6 +64,7 @@ import { SearchBar } from "./components/SearchBar.tsx";
 import { SettingsModal } from "./components/SettingsModal.tsx";
 import { SplitEditor } from "./components/SplitEditor.tsx";
 import { StatusBar } from "./components/StatusBar.tsx";
+import { UpdatePrompt } from "./components/UpdatePrompt.tsx";
 import { ContextMenu, type ContextMenuItem } from "./components/ContextMenu.tsx";
 
 export interface ContextMenuActions {
@@ -384,11 +392,25 @@ export function App({
   } | null>(null);
   const [isPendingExit, setIsPendingExit] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdate | null>(
+    null,
+  );
+  const [isUpdatePromptOpen, setIsUpdatePromptOpen] = useState<boolean>(false);
+  const [isCheckingForUpdates, setIsCheckingForUpdates] =
+    useState<boolean>(false);
+  const [updateCheckStatus, setUpdateCheckStatus] = useState<string | null>(
+    null,
+  );
+  const [isInstallingUpdate, setIsInstallingUpdate] = useState<boolean>(false);
+  const [updateInstallError, setUpdateInstallError] = useState<string | null>(
+    null,
+  );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const watchedPathsRef = useRef<Set<string>>(new Set());
   const hasRestoredTabsRef = useRef<boolean>(false);
+  const hasRunStartupUpdateCheckRef = useRef<boolean>(false);
 
   const clearPendingDiskChange = useCallback((tabId: string) => {
     setPendingDiskChanges((prev) => {
@@ -717,6 +739,36 @@ export function App({
     return scheduleTauriWindowShow(() => getCurrentWindow().show());
   }, []);
 
+  // Silent startup update check ~2.5s after mount when enabled
+  useEffect(() => {
+    if (
+      hasRunStartupUpdateCheckRef.current ||
+      !settings.checkUpdatesOnStartup ||
+      !isTauriRuntime()
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      hasRunStartupUpdateCheckRef.current = true;
+      void checkForAppUpdate({ respectSkipped: true }).then((result) => {
+        if (cancelled) {
+          return;
+        }
+        if (result.status === "available") {
+          setAvailableUpdate(result.update);
+          setUpdateInstallError(null);
+        }
+      });
+    }, STARTUP_UPDATE_CHECK_DELAY_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [settings.checkUpdatesOnStartup]);
+
   // Guard window close in Tauri when any tab has unsaved changes
   useEffect(() => {
     if (!isTauriRuntime()) {
@@ -978,6 +1030,74 @@ export function App({
     }
     setIsSettingsOpen(true);
   }, [onOpenSettings]);
+
+  const handleCheckForUpdates = useCallback(async () => {
+    if (isCheckingForUpdates) {
+      return;
+    }
+    setIsCheckingForUpdates(true);
+    setUpdateCheckStatus("Checking…");
+    try {
+      const result = await checkForAppUpdate({ respectSkipped: false });
+      if (result.status === "available") {
+        setAvailableUpdate(result.update);
+        setUpdateInstallError(null);
+        setUpdateCheckStatus(
+          `Update available: ${formatUpdateVersion(result.update.version)}`,
+        );
+      } else if (result.status === "up-to-date") {
+        setUpdateCheckStatus("Up to date");
+      } else if (result.status === "unavailable") {
+        setUpdateCheckStatus("Updates are only available in the desktop app");
+      } else if (result.status === "error") {
+        setUpdateCheckStatus(`Update check failed: ${result.message}`);
+      }
+    } finally {
+      setIsCheckingForUpdates(false);
+    }
+  }, [isCheckingForUpdates]);
+
+  const handleUpdateAndRestart = useCallback(async () => {
+    if (!availableUpdate || isInstallingUpdate) {
+      return;
+    }
+    setIsInstallingUpdate(true);
+    setUpdateInstallError(null);
+    try {
+      await availableUpdate.install();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setUpdateInstallError(`Update failed: ${message}`);
+      setIsInstallingUpdate(false);
+    }
+  }, [availableUpdate, isInstallingUpdate]);
+
+  const handleDownloadUpdate = useCallback(async () => {
+    if (!availableUpdate) {
+      return;
+    }
+    setUpdateInstallError(null);
+    try {
+      await availableUpdate.downloadManually();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setUpdateInstallError(`Could not open download page: ${message}`);
+    }
+  }, [availableUpdate]);
+
+  const handleLaterUpdate = useCallback(() => {
+    setIsUpdatePromptOpen(false);
+    setUpdateInstallError(null);
+  }, []);
+
+  const handleSkipUpdateVersion = useCallback(() => {
+    if (availableUpdate) {
+      setSkippedUpdateVersion(availableUpdate.version);
+    }
+    setAvailableUpdate(null);
+    setIsUpdatePromptOpen(false);
+    setUpdateInstallError(null);
+  }, [availableUpdate]);
 
   const handleExportHtml = useCallback(async () => {
     if (!activeTab) {
@@ -1351,6 +1471,8 @@ export function App({
         onToggleTheme={handleToggleTheme}
         onOpenSettings={handleSettingsClick}
         exportMenuSlot={resolvedExportMenuSlot}
+        availableUpdateVersion={availableUpdate?.version ?? null}
+        onOpenUpdatePrompt={() => setIsUpdatePromptOpen(true)}
       />
 
       <TabBar
@@ -1638,7 +1760,29 @@ export function App({
         onChange={setSettings}
         onClose={() => setIsSettingsOpen(false)}
         onReset={() => setSettings({ ...DEFAULT_SETTINGS })}
+        onCheckForUpdates={() => void handleCheckForUpdates()}
+        updateCheckStatus={updateCheckStatus}
+        isCheckingForUpdates={isCheckingForUpdates}
+        hasAvailableUpdate={availableUpdate !== null}
+        onOpenUpdatePrompt={() => {
+          setIsSettingsOpen(false);
+          setIsUpdatePromptOpen(true);
+        }}
       />
+
+      {availableUpdate && isUpdatePromptOpen && (
+        <UpdatePrompt
+          version={availableUpdate.version}
+          body={availableUpdate.body}
+          isSelfUpdatable={availableUpdate.isSelfUpdatable}
+          isInstalling={isInstallingUpdate}
+          errorMessage={updateInstallError}
+          onUpdateAndRestart={() => void handleUpdateAndRestart()}
+          onDownloadUpdate={() => void handleDownloadUpdate()}
+          onLater={handleLaterUpdate}
+          onSkipVersion={handleSkipUpdateVersion}
+        />
+      )}
 
       {isPendingExit && (
         <div

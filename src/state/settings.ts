@@ -15,6 +15,7 @@ export interface AppSettings {
   defaultMode: DefaultModeSetting;
   restoreTabs: boolean;
   openExternalLinks: boolean;
+  checkUpdatesOnStartup: boolean;
   lineNumbers: boolean;
   wordWrap: boolean;
   tabSize: TabSizeSetting;
@@ -38,6 +39,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultMode: "reader",
   restoreTabs: true,
   openExternalLinks: true,
+  checkUpdatesOnStartup: true,
   lineNumbers: true,
   wordWrap: true,
   tabSize: 2,
@@ -147,6 +149,10 @@ export function normalizeSettings(
     openExternalLinks: normalizeBoolean(
       input.openExternalLinks,
       DEFAULT_SETTINGS.openExternalLinks,
+    ),
+    checkUpdatesOnStartup: normalizeBoolean(
+      input.checkUpdatesOnStartup,
+      DEFAULT_SETTINGS.checkUpdatesOnStartup,
     ),
     lineNumbers: normalizeBoolean(
       input.lineNumbers,
