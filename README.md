@@ -35,10 +35,10 @@ Download the latest release from the [GitHub Releases](../../releases) page:
 
 ```powershell
 # Silent install for the current user to a custom directory (no shortcuts)
-.\Markdown-Viewer_0.4.0_x64-setup.exe /S /CURRENTUSER /NS /D=C:\Apps\MarkdownViewer
+& ".\Markdown Viewer_0.4.0_x64-setup.exe" /S /CURRENTUSER /NS /D=C:\Apps\MarkdownViewer
 
 # Silent install for all users (requires elevation)
-.\Markdown-Viewer_0.4.0_x64-setup.exe /S /ALLUSERS
+& ".\Markdown Viewer_0.4.0_x64-setup.exe" /S /ALLUSERS
 
 # Silent uninstall (add /DELETEAPPDATA to also remove user data & saved path)
 & "$env:LOCALAPPDATA\Markdown Viewer\uninstall.exe" /S

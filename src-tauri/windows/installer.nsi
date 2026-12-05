@@ -179,12 +179,15 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   !include MultiUser.nsh
 !endif
 
-; Modern dark Markdown Viewer palette
+; Modern dark Markdown Viewer palette (RGB for SetCtlColors, BGR COLORREF for SendMessage)
 !define DARK_BG "0x0f172a"
 !define DARK_SURFACE "0x1e293b"
 !define DARK_TEXT "0xf8fafc"
 !define DARK_MUTED "0x94a3b8"
 !define DARK_ACCENT "0x38bdf8"
+!define DARK_SURFACE_BGR "0x3b291e"
+!define DARK_TEXT_BGR "0xfcfaf8"
+!define DARK_ACCENT_BGR "0xf8bd38"
 
 !define MUI_BGCOLOR "0f172a"
 !define MUI_TEXTCOLOR "f8fafc"
@@ -780,12 +783,13 @@ Function ${UNPREFIX}StyleChildControlsDark
       SetCtlColors $1 ${DARK_TEXT} ${DARK_SURFACE}
     ${ElseIf} $2 == "SysListView32"
       SetCtlColors $1 ${DARK_TEXT} ${DARK_SURFACE}
-      SendMessage $1 0x1001 0 ${DARK_SURFACE} ; LVM_SETBKCOLOR
-      SendMessage $1 0x1026 0 ${DARK_SURFACE} ; LVM_SETTEXTBKCOLOR
-      SendMessage $1 0x1024 0 ${DARK_TEXT}    ; LVM_SETTEXTCOLOR
+      SendMessage $1 0x1001 0 ${DARK_SURFACE_BGR} ; LVM_SETBKCOLOR
+      SendMessage $1 0x1026 0 ${DARK_SURFACE_BGR} ; LVM_SETTEXTBKCOLOR
+      SendMessage $1 0x1024 0 ${DARK_TEXT_BGR}    ; LVM_SETTEXTCOLOR
     ${ElseIf} $2 == "msctls_progress32"
-      SendMessage $1 0x2001 0 ${DARK_SURFACE} ; PBM_SETBKCOLOR
-      SendMessage $1 0x0409 0 ${DARK_ACCENT}  ; PBM_SETBARCOLOR
+      System::Call 'uxtheme::SetWindowTheme(p r1, w "", w "")'
+      SendMessage $1 0x2001 0 ${DARK_SURFACE_BGR} ; PBM_SETBKCOLOR
+      SendMessage $1 0x0409 0 ${DARK_ACCENT_BGR}  ; PBM_SETBARCOLOR
     ${Else}
       SetCtlColors $1 ${DARK_TEXT} ${DARK_BG}
     ${EndIf}
@@ -805,8 +809,86 @@ FunctionEnd
 !insertmacro DEFINE_DARK_STYLE_FUNCS "un."
 
 Function PageReinstallDark
-  Call PageReinstall
-  Call StylePageDark
+  Call FindWixInstall
+  ${If} $WixSearchResult != ""
+    StrCpy $WixUninstallKey "$WixSearchResult"
+    Goto reinst_dark_compare
+  ${EndIf}
+
+  ReadRegStr $ExistingUninstallKeyValue SHCTX "${UNINSTKEY}" ""
+  ReadRegStr $ExistingUninstallString SHCTX "${UNINSTKEY}" "UninstallString"
+  ${IfThen} "$ExistingUninstallKeyValue$ExistingUninstallString" == "" ${|} Abort ${|}
+
+  reinst_dark_compare:
+  StrCpy $ExistingVersionKind "$(older)"
+  ${If} $WixUninstallKey != ""
+    ReadRegStr $ExistingVersion HKLM "$WixUninstallKey" "DisplayVersion"
+  ${Else}
+    ReadRegStr $ExistingVersion SHCTX "${UNINSTKEY}" "DisplayVersion"
+  ${EndIf}
+  ${IfThen} $ExistingVersion == "" ${|} StrCpy $ExistingVersionKind "$(unknown)" ${|}
+  StrCpy $R4 "$ExistingVersionKind"
+
+  nsis_tauri_utils::SemverCompare "${VERSION}" $ExistingVersion
+  Pop $VersionCompareResult
+
+  StrCpy $ChooseHowToInstallText "$(chooseHowToInstall)"
+  ${IfThen} $ChooseHowToInstallText == "" ${|} StrCpy $ChooseHowToInstallText "$(choowHowToInstall)" ${|}
+
+  ${If} $VersionCompareResult = 0
+    StrCpy $ReinstallMessage "$(alreadyInstalledLong)"
+    StrCpy $ReinstallFirstOptionText "$(addOrReinstall)"
+    StrCpy $ReinstallSecondOptionText "$(uninstallApp)"
+    !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$(chooseMaintenanceOption)"
+  ${ElseIf} $VersionCompareResult = 1
+    StrCpy $ReinstallMessage "$(olderOrUnknownVersionInstalled)"
+    StrCpy $ReinstallFirstOptionText "$(uninstallBeforeInstalling)"
+    StrCpy $ReinstallSecondOptionText "$(dontUninstall)"
+    !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$ChooseHowToInstallText"
+  ${ElseIf} $VersionCompareResult = -1
+    StrCpy $ReinstallMessage "$(newerVersionInstalled)"
+    StrCpy $ReinstallFirstOptionText "$(uninstallBeforeInstalling)"
+    !if "${ALLOWDOWNGRADES}" == "true"
+      StrCpy $ReinstallSecondOptionText "$(dontUninstall)"
+    !else
+      StrCpy $ReinstallSecondOptionText "$(dontUninstallDowngrade)"
+    !endif
+    !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$ChooseHowToInstallText"
+  ${Else}
+    Abort
+  ${EndIf}
+
+  ${If} $PassiveMode = 1
+    Call PageLeaveReinstall
+  ${Else}
+    nsDialogs::Create 1018
+    Pop $ReinstallDialog
+    ${IfThen} $(^RTL) = 1 ${|} nsDialogs::SetRTL $(^RTL) ${|}
+
+    ${NSD_CreateLabel} 0 0 100% 24u $ReinstallMessage
+    Pop $ReinstallLabel
+
+    ${NSD_CreateRadioButton} 30u 50u -30u 8u $ReinstallFirstOptionText
+    Pop $ReinstallFirstOption
+    ${NSD_OnClick} $ReinstallFirstOption PageReinstallUpdateSelection
+
+    ${NSD_CreateRadioButton} 30u 70u -30u 8u $ReinstallSecondOptionText
+    Pop $ReinstallSecondOption
+    !if "${ALLOWDOWNGRADES}" == "false"
+      ${IfThen} $VersionCompareResult = -1 ${|} EnableWindow $ReinstallSecondOption 0 ${|}
+    !endif
+    ${NSD_OnClick} $ReinstallSecondOption PageReinstallUpdateSelection
+
+    ${If} $ReinstallPageCheck <> 2
+      SendMessage $ReinstallFirstOption ${BM_SETCHECK} ${BST_CHECKED} 0
+    ${Else}
+      SendMessage $ReinstallSecondOption ${BM_SETCHECK} ${BST_CHECKED} 0
+    ${EndIf}
+
+    ${NSD_SetFocus} $ReinstallFirstOption
+    Call StylePageDark
+    nsDialogs::Show
+  ${EndIf}
 FunctionEnd
 
 Function un.ConfirmShowDark
