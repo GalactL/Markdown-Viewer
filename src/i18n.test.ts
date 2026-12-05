@@ -269,6 +269,7 @@ describe("UI components FR/EN localization", () => {
         revealInFolder: vi.fn(),
         copyPath: vi.fn(),
         onCloseTab: vi.fn(),
+        onCloseAllTabs: vi.fn(),
       },
       "fr",
     );
@@ -276,6 +277,7 @@ describe("UI components FR/EN localization", () => {
       "Ouvrir le dossier contenant",
       "Copier le chemin",
       "Fermer",
+      "Fermer tous les onglets",
     ]);
 
     const recentMenu = buildRecentFileContextMenuItems(

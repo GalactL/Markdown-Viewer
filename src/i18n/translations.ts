@@ -199,6 +199,7 @@ export interface Translations {
     openContainingFolder: string;
     copyPath: string;
     close: string;
+    closeAll: string;
   };
   welcome: {
     ariaLabel: string;
@@ -221,6 +222,9 @@ export interface Translations {
     closeTabBodySuffix: string;
     discardAndClose: string;
     saveAndClose: string;
+    closeAllBody: (count: number) => string;
+    discardAllAndClose: string;
+    saveAllAndClose: string;
   };
   status: {
     couldNotOpenFile: (message: string) => string;
@@ -449,6 +453,7 @@ export const en: Translations = {
     openContainingFolder: "Open containing folder",
     copyPath: "Copy path",
     close: "Close",
+    closeAll: "Close all tabs",
   },
   welcome: {
     ariaLabel: "Welcome",
@@ -473,6 +478,10 @@ export const en: Translations = {
     closeTabBodySuffix: "has unsaved changes. Do you want to save before closing?",
     discardAndClose: "Discard & Close",
     saveAndClose: "Save & Close",
+    closeAllBody: (count) =>
+      `${count} ${count === 1 ? "tab has" : "tabs have"} unsaved changes. Do you want to save before closing all tabs?`,
+    discardAllAndClose: "Close All Without Saving",
+    saveAllAndClose: "Save All & Close",
   },
   status: {
     couldNotOpenFile: (message) => `Could not open file: ${message}`,
@@ -709,6 +718,7 @@ export const fr: Translations = {
     openContainingFolder: "Ouvrir le dossier contenant",
     copyPath: "Copier le chemin",
     close: "Fermer",
+    closeAll: "Fermer tous les onglets",
   },
   welcome: {
     ariaLabel: "Bienvenue",
@@ -734,6 +744,10 @@ export const fr: Translations = {
       "contient des modifications non enregistrées. Voulez-vous enregistrer avant de fermer ?",
     discardAndClose: "Abandonner et fermer",
     saveAndClose: "Enregistrer et fermer",
+    closeAllBody: (count) =>
+      `${count} ${count === 1 ? "onglet contient" : "onglets contiennent"} des modifications non enregistrées. Voulez-vous les enregistrer avant de fermer tous les onglets ?`,
+    discardAllAndClose: "Tout fermer sans enregistrer",
+    saveAllAndClose: "Tout enregistrer et fermer",
   },
   status: {
     couldNotOpenFile: (message) => `Impossible d'ouvrir le fichier : ${message}`,

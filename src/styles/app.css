@@ -376,9 +376,7 @@ textarea:focus-visible,
 
 /* Outline Sidebar */
 .outline-sidebar {
-  width: 250px;
-  min-width: 200px;
-  max-width: 320px;
+  position: relative;
   display: flex;
   flex-direction: column;
   background-color: var(--bg-secondary);
@@ -386,6 +384,24 @@ textarea:focus-visible,
   flex-shrink: 0;
   overflow: hidden;
   animation: ui-slide-in-left 180ms ease-out;
+}
+
+.outline-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 5;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+.outline-resize-handle:hover,
+.outline-resize-handle.is-dragging {
+  background-color: var(--accent-color, #2563eb);
+  opacity: 0.45;
 }
 
 .outline-header {
@@ -1227,6 +1243,7 @@ label.settings-row-label {
     top: 0;
     bottom: 0;
     left: 0;
+    max-width: 85vw;
     z-index: 15;
     box-shadow: 4px 0 18px rgba(0, 0, 0, 0.18);
   }
