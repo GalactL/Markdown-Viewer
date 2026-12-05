@@ -38,6 +38,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 }));
 
 import { App, scheduleTauriWindowShow } from "./App.tsx";
+import { SETTINGS_STORAGE_KEY } from "./state/settings.ts";
 
 let activeRoot: Root | null = null;
 let activeContainer: HTMLElement | null = null;
@@ -84,11 +85,11 @@ describe("App startup and tab restoration", () => {
 
   it("c.md opened at startup with restoreTabs: true (a.md, b.md) -> all 3 tabs open, c.md is active", async () => {
     localStorage.setItem(
-      "markdown-viewer-settings",
+      SETTINGS_STORAGE_KEY,
       JSON.stringify({ restoreTabs: true }),
     );
     localStorage.setItem(
-      "markdown-viewer-tabs",
+      "md-viewer:open-tabs",
       JSON.stringify(["/path/to/a.md", "/path/to/b.md"]),
     );
 
@@ -115,19 +116,23 @@ describe("App startup and tab restoration", () => {
       await Promise.resolve();
     });
 
-    expect(mockInvoke).toHaveBeenCalledWith("get_initial_files");
-    expect(mockInvoke).toHaveBeenCalledWith("read_markdown_file", { path: "/path/to/a.md" });
-    expect(mockInvoke).toHaveBeenCalledWith("read_markdown_file", { path: "/path/to/b.md" });
-    expect(mockInvoke).toHaveBeenCalledWith("read_markdown_file", { path: "/path/to/c.md" });
+    const tabs = activeContainer?.querySelectorAll("[role='tab']") ?? [];
+    expect(tabs.length).toBe(3);
+
+    const tabNames = Array.from(tabs).map((t) => t.querySelector(".tab-name")?.textContent?.trim());
+    expect(tabNames).toEqual(["a.md", "b.md", "c.md"]);
+
+    const activeTab = activeContainer?.querySelector("[role='tab'][aria-selected='true']");
+    expect(activeTab?.querySelector(".tab-name")?.textContent?.trim()).toBe("c.md");
   });
 
   it("a.md opened at startup when [a.md, b.md] are restored -> no duplicate a.md, a.md is active", async () => {
     localStorage.setItem(
-      "markdown-viewer-settings",
+      SETTINGS_STORAGE_KEY,
       JSON.stringify({ restoreTabs: true }),
     );
     localStorage.setItem(
-      "markdown-viewer-tabs",
+      "md-viewer:open-tabs",
       JSON.stringify(["/path/to/a.md", "/path/to/b.md"]),
     );
 
@@ -154,19 +159,28 @@ describe("App startup and tab restoration", () => {
       await Promise.resolve();
     });
 
+    const tabs = activeContainer?.querySelectorAll("[role='tab']") ?? [];
+    expect(tabs.length).toBe(2);
+
+    const tabNames = Array.from(tabs).map((t) => t.querySelector(".tab-name")?.textContent?.trim());
+    expect(tabNames).toEqual(["a.md", "b.md"]);
+
+    const activeTab = activeContainer?.querySelector("[role='tab'][aria-selected='true']");
+    expect(activeTab?.querySelector(".tab-name")?.textContent?.trim()).toBe("a.md");
+
     const readFileCalls = mockInvoke.mock.calls.filter(
-      call => call[0] === "read_markdown_file" && call[1]?.path === "/path/to/a.md"
+      (call) => call[0] === "read_markdown_file" && call[1]?.path === "/path/to/a.md"
     );
     expect(readFileCalls.length).toBe(1);
   });
 
   it("no CLI files with restoreTabs: true -> restored tabs open normally", async () => {
     localStorage.setItem(
-      "markdown-viewer-settings",
+      SETTINGS_STORAGE_KEY,
       JSON.stringify({ restoreTabs: true }),
     );
     localStorage.setItem(
-      "markdown-viewer-tabs",
+      "md-viewer:open-tabs",
       JSON.stringify(["/path/to/a.md", "/path/to/b.md"]),
     );
 
@@ -193,8 +207,11 @@ describe("App startup and tab restoration", () => {
       await Promise.resolve();
     });
 
-    expect(mockInvoke).toHaveBeenCalledWith("read_markdown_file", { path: "/path/to/a.md" });
-    expect(mockInvoke).toHaveBeenCalledWith("read_markdown_file", { path: "/path/to/b.md" });
+    const tabs = activeContainer?.querySelectorAll("[role='tab']") ?? [];
+    expect(tabs.length).toBe(2);
+
+    const tabNames = Array.from(tabs).map((t) => t.querySelector(".tab-name")?.textContent?.trim());
+    expect(tabNames).toEqual(["a.md", "b.md"]);
   });
 });
 
