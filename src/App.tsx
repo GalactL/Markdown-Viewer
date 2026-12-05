@@ -57,7 +57,11 @@ import {
   type AvailableUpdate,
 } from "./state/updater.ts";
 import { ConflictBanner } from "./components/ConflictBanner.tsx";
-import { OutlineSidebar } from "./components/OutlineSidebar.tsx";
+import {
+  OutlineSidebar,
+  loadOutlineWidth,
+  saveOutlineWidth,
+} from "./components/OutlineSidebar.tsx";
 import { ReaderView } from "./components/ReaderView.tsx";
 import { RichEditor } from "./components/RichEditor.tsx";
 import { SearchBar } from "./components/SearchBar.tsx";
@@ -80,7 +84,10 @@ export interface ContextMenuActions {
 
 export function buildTabContextMenuItems(
   tab: Pick<TabItem, "id" | "path">,
-  actions: ContextMenuActions & { onCloseTab: (tabId: string) => void },
+  actions: ContextMenuActions & {
+    onCloseTab: (tabId: string) => void;
+    onCloseAllTabs: () => void;
+  },
   language: ResolvedLanguage = "en",
 ): ContextMenuItem[] {
   const t = getTranslations(language).contextMenu;
@@ -110,6 +117,11 @@ export function buildTabContextMenuItems(
       id: "close-tab",
       label: t.close,
       onSelect: () => actions.onCloseTab(tab.id),
+    },
+    {
+      id: "close-all-tabs",
+      label: t.closeAll,
+      onSelect: () => actions.onCloseAllTabs(),
     },
   ];
 }
@@ -450,6 +462,7 @@ export function App({
   } | null>(null);
 
   const [isOutlineOpen, setIsOutlineOpen] = useState<boolean>(true);
+  const [outlineWidth, setOutlineWidth] = useState<number>(loadOutlineWidth);
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [searchMatchCount, setSearchMatchCount] = useState<number>(0);
@@ -458,6 +471,7 @@ export function App({
 
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
+  const [isPendingCloseAll, setIsPendingCloseAll] = useState<boolean>(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -598,6 +612,16 @@ export function App({
     let cancelled = false;
 
     async function loadInitialFiles() {
+      if (!cancelled && settingsRef.current.restoreTabs && isTauriRuntime()) {
+        const savedPaths = loadRestoredTabPaths();
+        for (const filePath of savedPaths) {
+          if (cancelled) {
+            break;
+          }
+          await openMarkdownPath(filePath);
+        }
+      }
+
       try {
         const initialPaths = await invoke<string[]>("get_initial_files");
         if (!cancelled && Array.isArray(initialPaths)) {
@@ -610,16 +634,6 @@ export function App({
         }
       } catch {
         // Running outside Tauri (browser / test environment)
-      }
-
-      if (!cancelled && settingsRef.current.restoreTabs && isTauriRuntime()) {
-        const savedPaths = loadRestoredTabPaths();
-        for (const filePath of savedPaths) {
-          if (cancelled) {
-            break;
-          }
-          await openMarkdownPath(filePath);
-        }
       }
 
       if (!cancelled) {
@@ -1035,6 +1049,10 @@ export function App({
     handleSaveTab,
   ]);
 
+  useEffect(() => {
+    saveOutlineWidth(outlineWidth);
+  }, [outlineWidth]);
+
   const handleRequestCloseTab = useCallback(
     (id: string) => {
       const result = closeTabById(id, false);
@@ -1046,6 +1064,49 @@ export function App({
     },
     [closeTabById, clearPendingDiskChange],
   );
+
+  const forceCloseAllTabs = useCallback(() => {
+    for (const tab of [...tabsRef.current]) {
+      closeTabById(tab.id, true);
+      clearPendingDiskChange(tab.id);
+    }
+  }, [closeTabById, clearPendingDiskChange]);
+
+  const handleRequestCloseAllTabs = useCallback(() => {
+    if (tabsRef.current.length === 0) {
+      return;
+    }
+    if (tabsRef.current.some((tab) => tab.isDirty)) {
+      setIsPendingCloseAll(true);
+    } else {
+      forceCloseAllTabs();
+    }
+  }, [forceCloseAllTabs]);
+
+  const handleSaveAllAndClose = useCallback(async () => {
+    const dirtyTabs = tabsRef.current.filter((tab) => tab.isDirty);
+    let allSaved = true;
+    for (const tab of dirtyTabs) {
+      const saved = await handleSaveTab(tab);
+      if (saved) {
+        closeTabById(tab.id, true);
+        clearPendingDiskChange(tab.id);
+      } else {
+        allSaved = false;
+      }
+    }
+    if (allSaved) {
+      forceCloseAllTabs();
+    } else {
+      for (const tab of [...tabsRef.current]) {
+        if (!tab.isDirty) {
+          closeTabById(tab.id, true);
+          clearPendingDiskChange(tab.id);
+        }
+      }
+    }
+    setIsPendingCloseAll(false);
+  }, [handleSaveTab, closeTabById, clearPendingDiskChange, forceCloseAllTabs]);
 
   const handleToggleTheme = useCallback(() => {
     const nextTheme = resolvedTheme === "dark" ? "light" : "dark";
@@ -1620,6 +1681,7 @@ export function App({
                   }
                 },
                 onCloseTab: handleRequestCloseTab,
+                onCloseAllTabs: handleRequestCloseAllTabs,
               },
               resolvedLanguage,
             ),
@@ -1641,6 +1703,8 @@ export function App({
               activeHeadingId={activeHeadingId}
               isOpen={isOutlineOpen}
               language={resolvedLanguage}
+              width={outlineWidth}
+              onWidthChange={setOutlineWidth}
               onSelectHeading={handleSelectHeading}
               onClose={() => setIsOutlineOpen(false)}
             />
@@ -1996,6 +2060,52 @@ export function App({
                 }}
               >
                 {t.dialogs.saveAndClose}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isPendingCloseAll && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unsaved-close-all-dialog-title"
+        >
+          <div className="modal-card">
+            <h2 id="unsaved-close-all-dialog-title" className="modal-title">
+              {t.dialogs.unsavedTitle}
+            </h2>
+            <p className="modal-body">
+              {t.dialogs.closeAllBody(tabs.filter((tab) => tab.isDirty).length)}
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setIsPendingCloseAll(false)}
+              >
+                {t.dialogs.cancel}
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={() => {
+                  forceCloseAllTabs();
+                  setIsPendingCloseAll(false);
+                }}
+              >
+                {t.dialogs.discardAllAndClose}
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                  void handleSaveAllAndClose();
+                }}
+              >
+                {t.dialogs.saveAllAndClose}
               </button>
             </div>
           </div>
