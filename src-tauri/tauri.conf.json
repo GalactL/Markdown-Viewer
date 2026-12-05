@@ -48,7 +48,11 @@
       },
       "nsis": {
         "installMode": "both",
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "template": "windows/installer.nsi"
+      },
+      "wix": {
+        "template": "windows/main.wxs"
       }
     },
     "linux": {
