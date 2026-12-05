@@ -26,8 +26,38 @@ Download the latest release from the [GitHub Releases](../../releases) page:
 
 ### Windows
 
-- **NSIS Installer (`*-setup.exe`)** — Recommended one-click installer with automatic `.md` / `.markdown` file association.
-- **MSI Package (`*.msi`)** — Standard Windows Installer package for enterprise or silent deployments.
+- **NSIS Installer (`*-setup.exe`)** — Recommended dark-themed 2-step installer (install scope & directory) with automatic `.md` / `.markdown` file association.
+- **MSI Package (`*.msi`)** — Minimal Windows Installer package (`WixUI_Minimal`) for enterprise or silent deployments.
+
+#### Silent & CLI Installation (Windows)
+
+**NSIS (`*-setup.exe` and `uninstall.exe`):**
+
+```powershell
+# Silent install for the current user to a custom directory (no shortcuts)
+& ".\Markdown Viewer_0.4.0_x64-setup.exe" /S /CURRENTUSER /NS /D=C:\Apps\MarkdownViewer
+
+# Silent install for all users (requires elevation)
+& ".\Markdown Viewer_0.4.0_x64-setup.exe" /S /ALLUSERS
+
+# Silent uninstall (add /DELETEAPPDATA to also remove user data & saved path)
+& "$env:LOCALAPPDATA\Markdown Viewer\uninstall.exe" /S
+```
+
+Supported NSIS flags: `/S` (silent), `/P` (passive progress-only), `/CURRENTUSER` / `/ALLUSERS` (install scope), `/NS` (no shortcuts), `/R` (launch after silent/passive install), and `/D=<path>` (must be last, unquoted).
+
+**MSI (`*.msi`, per-machine, requires elevation):**
+
+```powershell
+# Silent install (with optional custom INSTALLDIR)
+msiexec /i "Markdown Viewer_0.4.0_x64_en-US.msi" /qn INSTALLDIR="C:\Program Files\Markdown Viewer"
+
+# Unattended progress-only install
+msiexec /i "Markdown Viewer_0.4.0_x64_en-US.msi" /passive
+
+# Silent uninstall
+msiexec /x "Markdown Viewer_0.4.0_x64_en-US.msi" /qn
+```
 
 ### Linux
 
