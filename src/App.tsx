@@ -598,6 +598,16 @@ export function App({
     let cancelled = false;
 
     async function loadInitialFiles() {
+      if (!cancelled && settingsRef.current.restoreTabs && isTauriRuntime()) {
+        const savedPaths = loadRestoredTabPaths();
+        for (const filePath of savedPaths) {
+          if (cancelled) {
+            break;
+          }
+          await openMarkdownPath(filePath);
+        }
+      }
+
       try {
         const initialPaths = await invoke<string[]>("get_initial_files");
         if (!cancelled && Array.isArray(initialPaths)) {
@@ -610,16 +620,6 @@ export function App({
         }
       } catch {
         // Running outside Tauri (browser / test environment)
-      }
-
-      if (!cancelled && settingsRef.current.restoreTabs && isTauriRuntime()) {
-        const savedPaths = loadRestoredTabPaths();
-        for (const filePath of savedPaths) {
-          if (cancelled) {
-            break;
-          }
-          await openMarkdownPath(filePath);
-        }
       }
 
       if (!cancelled) {

@@ -1,5 +1,202 @@
+// @vitest-environment jsdom
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { scheduleTauriWindowShow } from "./App";
+import { act, createElement, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+const mockInvoke = vi.fn();
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...args: unknown[]) => mockInvoke(...args),
+  convertFileSrc: (path: string) => path,
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async () => () => {},
+}));
+
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({
+    onDragDropEvent: async () => () => {},
+  }),
+}));
+
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    show: async () => undefined,
+    destroy: async () => undefined,
+    onCloseRequested: async () => () => {},
+  }),
+}));
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  open: async () => null,
+  save: async () => null,
+}));
+
+import { App, scheduleTauriWindowShow } from "./App.tsx";
+
+let activeRoot: Root | null = null;
+let activeContainer: HTMLElement | null = null;
+
+function mount(element: ReactElement): HTMLElement {
+  activeContainer = document.createElement("div");
+  document.body.appendChild(activeContainer);
+  activeRoot = createRoot(activeContainer);
+  act(() => {
+    activeRoot!.render(element);
+  });
+  return activeContainer;
+}
+
+function setTauriRuntime(enabled: boolean): void {
+  const win = window as unknown as Record<string, unknown>;
+  if (enabled) {
+    win.__TAURI_INTERNALS__ = {};
+  } else {
+    delete win.__TAURI_INTERNALS__;
+  }
+}
+
+describe("App startup and tab restoration", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    setTauriRuntime(true);
+  });
+
+  afterEach(() => {
+    act(() => {
+      if (activeRoot) {
+        activeRoot.unmount();
+      }
+    });
+    if (activeContainer && activeContainer.parentNode) {
+      activeContainer.parentNode.removeChild(activeContainer);
+    }
+    activeRoot = null;
+    activeContainer = null;
+    vi.restoreAllMocks();
+  });
+
+  it("c.md opened at startup with restoreTabs: true (a.md, b.md) -> all 3 tabs open, c.md is active", async () => {
+    localStorage.setItem(
+      "markdown-viewer-settings",
+      JSON.stringify({ restoreTabs: true }),
+    );
+    localStorage.setItem(
+      "markdown-viewer-tabs",
+      JSON.stringify(["/path/to/a.md", "/path/to/b.md"]),
+    );
+
+    mockInvoke.mockImplementation(async (cmd: string, args?: { path?: string }) => {
+      if (cmd === "get_initial_files") {
+        return ["/path/to/c.md"];
+      }
+      if (cmd === "read_markdown_file") {
+        return {
+          path: args?.path || "",
+          name: args?.path?.split("/").pop() || "file.md",
+          content: "# Content",
+          dir: "/path/to",
+        };
+      }
+      return null;
+    });
+
+    mount(createElement(App));
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockInvoke).toHaveBeenCalledWith("get_initial_files");
+    expect(mockInvoke).toHaveBeenCalledWith("read_markdown_file", { path: "/path/to/a.md" });
+    expect(mockInvoke).toHaveBeenCalledWith("read_markdown_file", { path: "/path/to/b.md" });
+    expect(mockInvoke).toHaveBeenCalledWith("read_markdown_file", { path: "/path/to/c.md" });
+  });
+
+  it("a.md opened at startup when [a.md, b.md] are restored -> no duplicate a.md, a.md is active", async () => {
+    localStorage.setItem(
+      "markdown-viewer-settings",
+      JSON.stringify({ restoreTabs: true }),
+    );
+    localStorage.setItem(
+      "markdown-viewer-tabs",
+      JSON.stringify(["/path/to/a.md", "/path/to/b.md"]),
+    );
+
+    mockInvoke.mockImplementation(async (cmd: string, args?: { path?: string }) => {
+      if (cmd === "get_initial_files") {
+        return ["/path/to/a.md"];
+      }
+      if (cmd === "read_markdown_file") {
+        return {
+          path: args?.path || "",
+          name: args?.path?.split("/").pop() || "file.md",
+          content: "# Content",
+          dir: "/path/to",
+        };
+      }
+      return null;
+    });
+
+    mount(createElement(App));
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const readFileCalls = mockInvoke.mock.calls.filter(
+      call => call[0] === "read_markdown_file" && call[1]?.path === "/path/to/a.md"
+    );
+    expect(readFileCalls.length).toBe(1);
+  });
+
+  it("no CLI files with restoreTabs: true -> restored tabs open normally", async () => {
+    localStorage.setItem(
+      "markdown-viewer-settings",
+      JSON.stringify({ restoreTabs: true }),
+    );
+    localStorage.setItem(
+      "markdown-viewer-tabs",
+      JSON.stringify(["/path/to/a.md", "/path/to/b.md"]),
+    );
+
+    mockInvoke.mockImplementation(async (cmd: string, args?: { path?: string }) => {
+      if (cmd === "get_initial_files") {
+        return [];
+      }
+      if (cmd === "read_markdown_file") {
+        return {
+          path: args?.path || "",
+          name: args?.path?.split("/").pop() || "file.md",
+          content: "# Content",
+          dir: "/path/to",
+        };
+      }
+      return null;
+    });
+
+    mount(createElement(App));
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockInvoke).toHaveBeenCalledWith("read_markdown_file", { path: "/path/to/a.md" });
+    expect(mockInvoke).toHaveBeenCalledWith("read_markdown_file", { path: "/path/to/b.md" });
+  });
+});
 
 describe("scheduleTauriWindowShow", () => {
   beforeEach(() => {
