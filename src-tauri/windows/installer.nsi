@@ -195,6 +195,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_INSTFILESPAGE_PROGRESSBAR "smooth"
 !define MUI_CUSTOMFUNCTION_GUIINIT StyleGUIInit
 !define MUI_CUSTOMFUNCTION_UNGUIINIT un.StyleGUIInit
+!define MUI_CUSTOMFUNCTION_ABORT CleanupOnUserAbort
 
 ; Installer icon, unless an installer hook already defined one
 !if "${INSTALLERICON}" != ""
@@ -326,7 +327,22 @@ LangString choowHowToInstall 0 ""
   !include "{{this}}"
 {{/each}}
 
+; DLL search-path hardening macro (must run in both .onInit and un.onInit)
+!macro HardenDllSearchPath
+  ; Restrict DLL search order to System32 (LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x00000800)
+  ; Use GetProcAddress so older Windows without KB2533623 never fail.
+  System::Call '$SYSDIR\kernel32.dll::GetModuleHandle(t "kernel32.dll") p .r0'
+  ${If} $0 != 0
+    System::Call '$SYSDIR\kernel32.dll::GetProcAddress(p r0, m "SetDefaultDllDirectories") p .r1'
+    ${If} $1 != 0
+      System::Call '::$1(i 0x00000800) i .r2'
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 Function .onInit
+  !insertmacro HardenDllSearchPath
+
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
@@ -378,6 +394,18 @@ Function .onInit
     !insertmacro MULTIUSER_INIT
   !endif
 
+  Call IsInstDirValid
+  Pop $0
+  ${If} $0 = 0
+    ${If} ${Silent}
+      !insertmacro WriteErrorToConsole "Invalid installation directory: $INSTDIR$\n"
+    ${Else}
+      MessageBox MB_ICONSTOP "Invalid installation directory: $INSTDIR"
+    ${EndIf}
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+
   ; Abort downgrades if they are disabled, in the modes that skip the reinstall page choice:
   ; silent, passive and update
   !if "${ALLOWDOWNGRADES}" == "false"
@@ -406,9 +434,337 @@ Function .onInit
   !endif
 FunctionEnd
 
+Function IsInstDirValid
+  Push $0
+  Push $1
+  StrLen $0 $INSTDIR
+  ${If} $INSTDIR == ""
+  ${OrIf} $INSTDIR == "${PLACEHOLDER_INSTALL_DIR}"
+  ${OrIf} $0 <= 3
+    Pop $1
+    Pop $0
+    Push 0
+    Return
+  ${EndIf}
+
+  ; Require absolute drive-rooted path (e.g. C:\...)
+  StrCpy $0 $INSTDIR 2 1
+  ${If} $0 != ":\"
+    Pop $1
+    Pop $0
+    Push 0
+    Return
+  ${EndIf}
+
+  ; Reject unsafe characters and parent-directory traversal
+  ${StrLoc} $1 $INSTDIR '"' ">"
+  ${If} $1 != ""
+    Goto invalid_instdir
+  ${EndIf}
+  ${StrLoc} $1 $INSTDIR "<" ">"
+  ${If} $1 != ""
+    Goto invalid_instdir
+  ${EndIf}
+  ${StrLoc} $1 $INSTDIR ">" ">"
+  ${If} $1 != ""
+    Goto invalid_instdir
+  ${EndIf}
+  ${StrLoc} $1 $INSTDIR "|" ">"
+  ${If} $1 != ""
+    Goto invalid_instdir
+  ${EndIf}
+  ${StrLoc} $1 $INSTDIR "*" ">"
+  ${If} $1 != ""
+    Goto invalid_instdir
+  ${EndIf}
+  ${StrLoc} $1 $INSTDIR "?" ">"
+  ${If} $1 != ""
+    Goto invalid_instdir
+  ${EndIf}
+  ${StrLoc} $1 $INSTDIR ";" ">"
+  ${If} $1 != ""
+    Goto invalid_instdir
+  ${EndIf}
+  ${StrLoc} $1 $INSTDIR "&" ">"
+  ${If} $1 != ""
+    Goto invalid_instdir
+  ${EndIf}
+  ${StrLoc} $1 $INSTDIR ".." ">"
+  ${If} $1 != ""
+    Goto invalid_instdir
+  ${EndIf}
+
+  Pop $1
+  Pop $0
+  Push 1
+  Return
+
+  invalid_instdir:
+  Pop $1
+  Pop $0
+  Push 0
+FunctionEnd
+
+Function .onVerifyInstDir
+  Call IsInstDirValid
+  Pop $0
+  ${If} $0 = 0
+    Abort
+  ${EndIf}
+FunctionEnd
+
 ; Sections run in the order they are declared,
 ; so this has to stay above `Section Install`
-!include "webview2.nsh"
+!define WEBVIEW2APPGUID "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+!define WEBVIEW2BOOTSTRAPPERURL "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+
+Var Webview2Version
+Var Webview2DownloadResult
+Var Webview2InstallExitCode
+Var Webview2TempDir
+Var Webview2VerifyResult
+
+!if "${INSTALLWEBVIEW2MODE}" != ""
+  Var Webview2InstallerPath
+!endif
+
+!if "${MINIMUMWEBVIEW2VERSION}" != ""
+  Var Webview2VersionCompare
+  Var EdgeUpdatePath
+!endif
+
+Function CleanupWebview2TempDir
+  ${If} $Webview2TempDir != ""
+    RMDir /r "$Webview2TempDir"
+    StrCpy $Webview2TempDir ""
+  ${EndIf}
+FunctionEnd
+
+Function CreateRestrictedWebview2TempDir
+  StrCpy $Webview2TempDir ""
+  System::Alloc 16
+  Pop $1
+  System::Alloc 80
+  Pop $2
+  ${If} $1 != 0
+  ${AndIf} $2 != 0
+    System::Call '$SYSDIR\ole32.dll::CoCreateGuid(p r1) i .r0'
+    ${If} $0 = 0
+      System::Call '$SYSDIR\ole32.dll::StringFromGUID2(p r1, p r2, i 40) i .r3'
+      ${If} $3 > 0
+        System::Call '*$2(&w40 .r4)'
+        StrCpy $Webview2TempDir "$TEMP\mv-wv2-$4"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  ${If} $1 != 0
+    System::Free $1
+  ${EndIf}
+  ${If} $2 != 0
+    System::Free $2
+  ${EndIf}
+
+  ${If} $Webview2TempDir == ""
+    System::Call '$SYSDIR\kernel32.dll::GetCurrentProcessId() i .r0'
+    System::Call '$SYSDIR\kernel32.dll::GetTickCount() i .r1'
+    StrCpy $Webview2TempDir "$TEMP\mv-wv2-$0-$1"
+  ${EndIf}
+
+  ; Protected DACL: SYSTEM, Administrators, and Owner Rights only
+  System::Call '$SYSDIR\advapi32.dll::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)(A;OICI;GA;;;OW)", i 1, *p .r2, p 0) i .r0'
+  ${If} $0 = 0
+  ${OrIf} $2 = 0
+    StrCpy $Webview2TempDir ""
+    Push 0
+    Return
+  ${EndIf}
+
+  IntOp $4 3 * ${NSIS_PTR_SIZE}
+  System::Call '*(i $4, p r2, i 0) p .r3'
+  ${If} $3 = 0
+    System::Call '$SYSDIR\kernel32.dll::LocalFree(p r2)'
+    StrCpy $Webview2TempDir ""
+    Push 0
+    Return
+  ${EndIf}
+
+  System::Call '$SYSDIR\kernel32.dll::CreateDirectoryW(w "$Webview2TempDir", p r3) i .r0'
+  System::Free $3
+  System::Call '$SYSDIR\kernel32.dll::LocalFree(p r2)'
+
+  ${If} $0 = 0
+    StrCpy $Webview2TempDir ""
+    Push 0
+    Return
+  ${EndIf}
+
+  Push 1
+FunctionEnd
+
+Function VerifyWebview2Authenticode
+  ; Expects $Webview2InstallerPath to be set; pushes 1 if valid, 0 otherwise
+  System::Alloc 16
+  Pop $1
+  ${If} $1 = 0
+    Push 0
+    Return
+  ${EndIf}
+
+  System::Call '$SYSDIR\ole32.dll::CLSIDFromString(w "{00AAC56B-CD44-11d0-8CC2-00C04FC295EE}", p r1) i .r0'
+  ${If} $0 != 0
+    System::Free $1
+    Push 0
+    Return
+  ${EndIf}
+
+  IntOp $4 4 * ${NSIS_PTR_SIZE}
+  System::Call '*(i $4, w "$Webview2InstallerPath", p 0, p 0) p .r2'
+  ${If} $2 = 0
+    System::Free $1
+    Push 0
+    Return
+  ${EndIf}
+
+  ${If} ${NSIS_PTR_SIZE} = 8
+    StrCpy $4 80
+  ${Else}
+    StrCpy $4 48
+  ${EndIf}
+
+  ; WINTRUST_DATA: WTD_UI_NONE (2), WTD_REVOKE_WHOLECHAIN (1), WTD_CHOICE_FILE (1), WTD_STATEACTION_VERIFY (1)
+  System::Call '*(i $4, p 0, p 0, i 2, i 1, i 1, p r2, i 1, p 0, p 0, i 0, i 0) p .r3'
+  ${If} $3 = 0
+    System::Free $2
+    System::Free $1
+    Push 0
+    Return
+  ${EndIf}
+
+  System::Call '$SYSDIR\wintrust.dll::WinVerifyTrust(p -1, p r1, p r3) i .r0'
+  ; Close WinVerifyTrust state data (WTD_STATEACTION_CLOSE = 2)
+  System::Call '*$3(i, p, p, i, i, i, p, i 2)'
+  System::Call '$SYSDIR\wintrust.dll::WinVerifyTrust(p -1, p r1, p r3) i .r5'
+
+  System::Free $3
+  System::Free $2
+  System::Free $1
+
+  ${If} $0 = 0
+    Push 1
+  ${Else}
+    Push 0
+  ${EndIf}
+FunctionEnd
+
+Section WebView2
+  StrCpy $Webview2DownloadResult ""
+  StrCpy $Webview2InstallExitCode ""
+  StrCpy $Webview2TempDir ""
+
+  ${If} ${RunningX64}
+    ReadRegStr $Webview2Version HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+  ${Else}
+    ReadRegStr $Webview2Version HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+  ${EndIf}
+  ${If} $Webview2Version == ""
+    ReadRegStr $Webview2Version HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+  ${EndIf}
+
+  ${If} $Webview2Version == ""
+    ${If} $UpdateMode <> 1
+      !if "${INSTALLWEBVIEW2MODE}" == "downloadBootstrapper"
+        ; Verify HTTPS scheme before downloading
+        StrCpy $0 "${WEBVIEW2BOOTSTRAPPERURL}" 8
+        ${If} $0 != "https://"
+          Abort "$(webview2AbortError)"
+        ${EndIf}
+
+        Call CreateRestrictedWebview2TempDir
+        Pop $0
+        ${If} $0 = 0
+          Abort "$(webview2AbortError)"
+        ${EndIf}
+
+        StrCpy $Webview2InstallerPath "$Webview2TempDir\MicrosoftEdgeWebview2Setup.exe"
+        DetailPrint "$(webview2Downloading)"
+        NSISdl::download "${WEBVIEW2BOOTSTRAPPERURL}" "$Webview2InstallerPath"
+        Pop $Webview2DownloadResult
+        StrCpy $0 "$Webview2DownloadResult"
+        ${If} $Webview2DownloadResult == "success"
+          DetailPrint "$(webview2DownloadSuccess)"
+        ${Else}
+          DetailPrint "$(webview2DownloadError)"
+          Call CleanupWebview2TempDir
+          Abort "$(webview2AbortError)"
+        ${EndIf}
+
+        Call VerifyWebview2Authenticode
+        Pop $Webview2VerifyResult
+        ${If} $Webview2VerifyResult <> 1
+          DetailPrint "Error: WebView2 bootstrapper Authenticode signature verification failed."
+          Call CleanupWebview2TempDir
+          Abort "$(webview2AbortError)"
+        ${EndIf}
+      !else if "${INSTALLWEBVIEW2MODE}" == "embedBootstrapper"
+        Call CreateRestrictedWebview2TempDir
+        Pop $0
+        ${If} $0 = 0
+          Abort "$(webview2AbortError)"
+        ${EndIf}
+        StrCpy $Webview2InstallerPath "$Webview2TempDir\MicrosoftEdgeWebview2Setup.exe"
+        File "/oname=$Webview2InstallerPath" "${WEBVIEW2BOOTSTRAPPERPATH}"
+      !else if "${INSTALLWEBVIEW2MODE}" == "offlineInstaller"
+        Call CreateRestrictedWebview2TempDir
+        Pop $0
+        ${If} $0 = 0
+          Abort "$(webview2AbortError)"
+        ${EndIf}
+        StrCpy $Webview2InstallerPath "$Webview2TempDir\MicrosoftEdgeWebView2RuntimeInstaller.exe"
+        File "/oname=$Webview2InstallerPath" "${WEBVIEW2INSTALLERPATH}"
+      !endif
+
+      !if "${INSTALLWEBVIEW2MODE}" != ""
+        DetailPrint "$(installingWebview2)"
+        ExecWait '"$Webview2InstallerPath" ${WEBVIEW2INSTALLERARGS} /install' $Webview2InstallExitCode
+        Call CleanupWebview2TempDir
+        StrCpy $1 "$Webview2InstallExitCode"
+        ${If} $Webview2InstallExitCode = 0
+          DetailPrint "$(webview2InstallSuccess)"
+        ${Else}
+          DetailPrint "$(webview2InstallError)"
+          Abort "$(webview2AbortError)"
+        ${EndIf}
+      !endif
+    ${EndIf}
+  ${Else}
+    !if "${MINIMUMWEBVIEW2VERSION}" != ""
+      ${VersionCompare} "${MINIMUMWEBVIEW2VERSION}" "$Webview2Version" $Webview2VersionCompare
+      ${If} $Webview2VersionCompare = 1
+        update_webview:
+          DetailPrint "$(installingWebview2)"
+          ${If} ${RunningX64}
+            ReadRegStr $EdgeUpdatePath HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate" "path"
+          ${Else}
+            ReadRegStr $EdgeUpdatePath HKLM "SOFTWARE\Microsoft\EdgeUpdate" "path"
+          ${EndIf}
+          ${If} $EdgeUpdatePath == ""
+            ReadRegStr $EdgeUpdatePath HKCU "SOFTWARE\Microsoft\EdgeUpdate" "path"
+          ${EndIf}
+          ${If} $EdgeUpdatePath != ""
+            ExecWait '"$EdgeUpdatePath" /install appguid=${WEBVIEW2APPGUID}&needsadmin=true' $Webview2InstallExitCode
+            StrCpy $1 "$Webview2InstallExitCode"
+            ${If} $Webview2InstallExitCode = 0
+              DetailPrint "$(webview2InstallSuccess)"
+            ${Else}
+              MessageBox MB_ICONEXCLAMATION|MB_ABORTRETRYIGNORE "$(webview2InstallError)" IDIGNORE ignore IDRETRY update_webview
+              Quit
+              ignore:
+            ${EndIf}
+          ${EndIf}
+      ${EndIf}
+    !endif
+  ${EndIf}
+SectionEnd
 
 ; Size of the installation in KB and the amount of files and directories
 ; it contains, only the size is used but `${GetSize}` needs all three
@@ -485,6 +841,7 @@ Section Install
   WriteRegStr SHCTX "${UNINSTKEY}" "Publisher" "${MANUFACTURER}"
   WriteRegStr SHCTX "${UNINSTKEY}" "InstallLocation" "$\"$INSTDIR$\""
   WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
+  WriteRegStr SHCTX "${UNINSTKEY}" "QuietUninstallString" "$\"$INSTDIR\uninstall.exe$\" /S"
   WriteRegDWORD SHCTX "${UNINSTKEY}" "NoModify" "1"
   WriteRegDWORD SHCTX "${UNINSTKEY}" "NoRepair" "1"
 
@@ -531,6 +888,7 @@ SectionEnd
 Var LaunchArgs
 
 Function .onInstSuccess
+  Call CleanupWebview2TempDir
   ; Check for `/R` flag only in silent and passive installers because
   ; GUI installer has a toggle for the user to (re)start the app
   ${If} $PassiveMode = 1
@@ -543,7 +901,16 @@ Function .onInstSuccess
   ${EndIf}
 FunctionEnd
 
+Function .onInstFailed
+  Call CleanupWebview2TempDir
+FunctionEnd
+
+Function CleanupOnUserAbort
+  Call CleanupWebview2TempDir
+FunctionEnd
+
 Function un.onInit
+  !insertmacro HardenDllSearchPath
   !insertmacro SetContext
 
   !if "${INSTALLMODE}" == "both"
@@ -777,7 +1144,7 @@ Function ${UNPREFIX}StyleChildControlsDark
     ${If} $1 = 0
       ${ExitDo}
     ${EndIf}
-    System::Call "user32::GetClassName(p r1, t .r2, i 64)"
+    System::Call "$SYSDIR\user32.dll::GetClassName(p r1, t .r2, i 64)"
     ${If} $2 == "Edit"
     ${OrIf} $2 == "ListBox"
       SetCtlColors $1 ${DARK_TEXT} ${DARK_SURFACE}
@@ -787,7 +1154,7 @@ Function ${UNPREFIX}StyleChildControlsDark
       SendMessage $1 0x1026 0 ${DARK_SURFACE_BGR} ; LVM_SETTEXTBKCOLOR
       SendMessage $1 0x1024 0 ${DARK_TEXT_BGR}    ; LVM_SETTEXTCOLOR
     ${ElseIf} $2 == "msctls_progress32"
-      System::Call 'uxtheme::SetWindowTheme(p r1, w "", w "")'
+      System::Call '$SYSDIR\uxtheme.dll::SetWindowTheme(p r1, w "", w "")'
       SendMessage $1 0x2001 0 ${DARK_SURFACE_BGR} ; PBM_SETBKCOLOR
       SendMessage $1 0x0409 0 ${DARK_ACCENT_BGR}  ; PBM_SETBARCOLOR
     ${Else}

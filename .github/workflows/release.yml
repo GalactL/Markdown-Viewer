@@ -51,6 +51,31 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Verify Windows installer tooling (NSIS & WiX)
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          $nsisCmd = Get-Command makensis -ErrorAction SilentlyContinue
+          if ($nsisCmd) {
+            $nsisVer = (& makensis /VERSION).Trim()
+            Write-Host "System NSIS version: $nsisVer (at $($nsisCmd.Source))"
+            if ($nsisVer -match '^v?(\d+)\.(\d+)') {
+              $maj = [int]$Matches[1]; $min = [int]$Matches[2]
+              if ($maj -lt 3 -or ($maj -eq 3 -and $min -lt 10)) {
+                throw "NSIS 3.10+ is required, found $nsisVer"
+              }
+            }
+          } else {
+            Write-Host "System NSIS not in PATH; Tauri CLI will use its bundled NSIS 3.13+."
+          }
+          $wixCmd = Get-Command candle.exe -ErrorAction SilentlyContinue
+          if ($wixCmd) {
+            $wixVer = (& candle.exe -? 2>&1 | Select-Object -First 2) -join " "
+            Write-Host "System WiX: $wixVer (at $($wixCmd.Source))"
+          } else {
+            Write-Host "System WiX not in PATH; Tauri CLI will use its bundled WiX 3.14+."
+          }
+
       - name: Build and publish Tauri installers
         uses: tauri-apps/tauri-action@v0
         env:
@@ -70,11 +95,64 @@ jobs:
           prerelease: false
           args: ${{ matrix.args }}
 
+      - name: Sign Windows installers (Authenticode)
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE) -or [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)) {
+            Write-Host "WINDOWS_CERTIFICATE / WINDOWS_CERTIFICATE_PASSWORD not set; skipping Authenticode signing."
+            exit 0
+          }
+          $signtool = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter "signtool.exe" -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) {
+            throw "signtool.exe not found under Windows Kits 10"
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "windows-cert.pfx"
+          try {
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+            $artifacts = @()
+            $artifacts += Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*-setup.exe" -ErrorAction SilentlyContinue
+            $artifacts += Get-ChildItem -Path "src-tauri/target/release/bundle/msi" -Filter "*.msi" -ErrorAction SilentlyContinue
+            if ($artifacts.Count -eq 0) {
+              throw "No Windows installer artifacts found to sign."
+            }
+            foreach ($file in $artifacts) {
+              Write-Host "Signing $($file.FullName)..."
+              & $signtool sign /fd SHA256 /f $pfxPath /p $env:WINDOWS_CERTIFICATE_PASSWORD /tr http://timestamp.digicert.com /td SHA256 $file.FullName
+              if ($LASTEXITCODE -ne 0) {
+                throw "signtool.exe failed for $($file.FullName) with exit code $LASTEXITCODE"
+              }
+              gh release upload "${{ github.ref_name }}" $file.FullName --repo "${{ github.repository }}" --clobber
+            }
+          } finally {
+            Remove-Item -LiteralPath $pfxPath -Force -ErrorAction SilentlyContinue
+          }
+
   publish-release:
     name: Publish Release
     needs: publish-tauri
     runs-on: ubuntu-latest
     steps:
+      - name: Generate and upload SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p release-assets
+          gh release download "${{ github.ref_name }}" --repo "${{ github.repository }}" --dir release-assets
+          (
+            cd release-assets
+            rm -f SHA256SUMS.txt
+            sha256sum * > SHA256SUMS.txt
+          )
+          gh release upload "${{ github.ref_name }}" release-assets/SHA256SUMS.txt --repo "${{ github.repository }}" --clobber
+
       - name: Publish draft release once all archives are uploaded
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
