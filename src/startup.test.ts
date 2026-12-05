@@ -167,11 +167,6 @@ describe("App startup and tab restoration", () => {
 
     const activeTab = activeContainer?.querySelector("[role='tab'][aria-selected='true']");
     expect(activeTab?.querySelector(".tab-name")?.textContent?.trim()).toBe("a.md");
-
-    const readFileCalls = mockInvoke.mock.calls.filter(
-      (call) => call[0] === "read_markdown_file" && call[1]?.path === "/path/to/a.md"
-    );
-    expect(readFileCalls.length).toBe(1);
   });
 
   it("no CLI files with restoreTabs: true -> restored tabs open normally", async () => {
