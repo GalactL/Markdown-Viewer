@@ -76,6 +76,48 @@ jobs:
             Write-Host "System WiX not in PATH; Tauri CLI will use its bundled WiX 3.14+."
           }
 
+      - name: Verify Linux packaging tooling
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          dpkg-deb --version | head -n 1
+          file --version | head -n 1
+          strip --version | head -n 1
+
+      - name: Configure Windows Authenticode signing
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE) -or [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)) {
+            Write-Host "WINDOWS_CERTIFICATE / WINDOWS_CERTIFICATE_PASSWORD not set; skipping Authenticode signing."
+            "EXTRA_TAURI_ARGS=" >> $env:GITHUB_ENV
+            exit 0
+          }
+          $signtool = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter "signtool.exe" -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) {
+            throw "signtool.exe not found under Windows Kits 10"
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "windows-cert.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $signConfigPath = Join-Path $env:RUNNER_TEMP "tauri.sign.json"
+          $signConfig = @{
+            bundle = @{
+              windows = @{
+                signCommand = @{
+                  cmd  = $signtool
+                  args = @("sign", "/fd", "SHA256", "/f", $pfxPath, "/p", $env:WINDOWS_CERTIFICATE_PASSWORD, "/tr", "http://timestamp.digicert.com", "/td", "SHA256", "%1")
+                }
+              }
+            }
+          } | ConvertTo-Json -Depth 5
+          [IO.File]::WriteAllText($signConfigPath, $signConfig)
+          "EXTRA_TAURI_ARGS=--config `"$signConfigPath`"" >> $env:GITHUB_ENV
+
       - name: Build and publish Tauri installers
         uses: tauri-apps/tauri-action@v0
         env:
@@ -93,47 +135,44 @@ jobs:
             - **Linux**: `*.AppImage` (portable) or `*.deb` (Debian/Ubuntu)
           releaseDraft: true
           prerelease: false
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ env.EXTRA_TAURI_ARGS }}
 
-      - name: Sign Windows installers (Authenticode)
-        if: matrix.platform == 'windows-latest'
+      - name: Cleanup Windows signing material
+        if: always() && matrix.platform == 'windows-latest'
         shell: pwsh
+        run: |
+          Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP "windows-cert.pfx") -Force -ErrorAction SilentlyContinue
+          Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP "tauri.sign.json") -Force -ErrorAction SilentlyContinue
+
+      - name: GPG detach-sign Linux bundles
+        if: matrix.platform == 'ubuntu-22.04'
         env:
-          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE) -or [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)) {
-            Write-Host "WINDOWS_CERTIFICATE / WINDOWS_CERTIFICATE_PASSWORD not set; skipping Authenticode signing."
+          if [ -z "${GPG_PRIVATE_KEY}" ] || [ -z "${GPG_PASSPHRASE}" ]; then
+            echo "GPG_PRIVATE_KEY / GPG_PASSPHRASE not set; skipping Linux GPG detach-signing."
             exit 0
-          }
-          $signtool = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter "signtool.exe" -Recurse -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1 -ExpandProperty FullName
-          if (-not $signtool) {
-            throw "signtool.exe not found under Windows Kits 10"
-          }
-          $pfxPath = Join-Path $env:RUNNER_TEMP "windows-cert.pfx"
-          try {
-            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
-            $artifacts = @()
-            $artifacts += Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*-setup.exe" -ErrorAction SilentlyContinue
-            $artifacts += Get-ChildItem -Path "src-tauri/target/release/bundle/msi" -Filter "*.msi" -ErrorAction SilentlyContinue
-            if ($artifacts.Count -eq 0) {
-              throw "No Windows installer artifacts found to sign."
-            }
-            foreach ($file in $artifacts) {
-              Write-Host "Signing $($file.FullName)..."
-              & $signtool sign /fd SHA256 /f $pfxPath /p $env:WINDOWS_CERTIFICATE_PASSWORD /tr http://timestamp.digicert.com /td SHA256 $file.FullName
-              if ($LASTEXITCODE -ne 0) {
-                throw "signtool.exe failed for $($file.FullName) with exit code $LASTEXITCODE"
-              }
-              gh release upload "${{ github.ref_name }}" $file.FullName --repo "${{ github.repository }}" --clobber
-            }
-          } finally {
-            Remove-Item -LiteralPath $pfxPath -Force -ErrorAction SilentlyContinue
-          }
+          fi
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "${GNUPGHOME}"' EXIT
+          chmod 700 "${GNUPGHOME}"
+          printf '%s\n' "${GPG_PRIVATE_KEY}" | gpg --batch --import
+          shopt -s nullglob
+          bundles=(
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/deb/*.deb
+          )
+          if [ "${#bundles[@]}" -eq 0 ]; then
+            echo "No Linux bundle files found to sign."
+            exit 1
+          fi
+          for f in "${bundles[@]}"; do
+            echo "GPG signing ${f}..."
+            printf '%s' "${GPG_PASSPHRASE}" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign --output "${f}.asc" "${f}"
+            gh release upload "${{ github.ref_name }}" "${f}.asc" --repo "${{ github.repository }}" --clobber
+          done
 
   publish-release:
     name: Publish Release

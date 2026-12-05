@@ -687,12 +687,12 @@ Section WebView2
 
         StrCpy $Webview2InstallerPath "$Webview2TempDir\MicrosoftEdgeWebview2Setup.exe"
         DetailPrint "$(webview2Downloading)"
-        NSISdl::download "${WEBVIEW2BOOTSTRAPPERURL}" "$Webview2InstallerPath"
-        Pop $Webview2DownloadResult
-        StrCpy $0 "$Webview2DownloadResult"
-        ${If} $Webview2DownloadResult == "success"
+        System::Call '$SYSDIR\urlmon.dll::URLDownloadToFileW(p 0, w "${WEBVIEW2BOOTSTRAPPERURL}", w "$Webview2InstallerPath", i 0, p 0) i .r0'
+        ${If} $0 = 0
+          StrCpy $Webview2DownloadResult "success"
           DetailPrint "$(webview2DownloadSuccess)"
         ${Else}
+          IntFmt $Webview2DownloadResult "0x%08X" $0
           DetailPrint "$(webview2DownloadError)"
           Call CleanupWebview2TempDir
           Abort "$(webview2AbortError)"

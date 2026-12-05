@@ -163,7 +163,7 @@ pub fn watch_file(
 
         if let Some(watcher) = watcher_guard.as_mut() {
             watcher
-                .watch(&target_path, RecursiveMode::NonRecursive)
+                .watch(&normalized_key, RecursiveMode::NonRecursive)
                 .map_err(|e| format!("Failed to watch file '{path}': {e}"))?;
         }
 
