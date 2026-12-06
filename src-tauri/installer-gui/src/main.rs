@@ -138,6 +138,14 @@ fn apply_dark_titlebar(window: &tao::window::Window) {
             &border_color,
             std::mem::size_of::<i32>() as u32,
         );
+        // DWMWA_WINDOW_CORNER_PREFERENCE (33): DWMWCP_ROUND (2)
+        let corner_pref: i32 = 2;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            33,
+            &corner_pref,
+            std::mem::size_of::<i32>() as u32,
+        );
     }
 }
 
@@ -147,6 +155,8 @@ fn apply_dark_titlebar(_window: &tao::window::Window) {}
 #[derive(Deserialize)]
 #[serde(tag = "type")]
 enum IpcMessage {
+    #[serde(rename = "drag")]
+    Drag,
     #[serde(rename = "browse")]
     Browse { current_dir: String },
     #[serde(rename = "confirm")]
@@ -209,14 +219,37 @@ fn build_html(cfg: &CliArgs) -> String {
     flex-direction: column;
     height: 100vh;
     background: #0B1528;
+    border: 1px solid #1E3A5F;
   }}
   .header {{
     display: flex;
     align-items: center;
     gap: 14px;
-    padding: 18px 24px;
+    padding: 18px 20px 18px 24px;
     background: #0F1F3A;
     border-bottom: 1px solid #1E3356;
+    cursor: default;
+  }}
+  .header-close {{
+    margin-left: auto;
+    align-self: flex-start;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 6px;
+    background: transparent;
+    border: none;
+    color: #94A3B8;
+    font-size: 18px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }}
+  .header-close:hover {{
+    background: #1B335C;
+    color: #F8FAFC;
   }}
   .header img {{
     width: 48px;
@@ -264,20 +297,20 @@ fn build_html(cfg: &CliArgs) -> String {
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    padding: 12px 14px;
-    background: #0E1D38;
-    border: 1.5px solid #223E6E;
-    border-radius: 8px;
+    padding: 14px 16px;
+    background: #132647;
+    border: 1.5px solid #1F3A66;
+    border-radius: 9px;
     cursor: pointer;
     transition: border-color 0.15s ease, background 0.15s ease;
   }}
   .radio-card:hover {{
     border-color: #38BDF8;
-    background: #112344;
+    background: #162E57;
   }}
   .radio-card.selected {{
     border-color: #38BDF8;
-    background: #132B52;
+    background: #16305A;
   }}
   .radio-dot {{
     width: 18px;
@@ -412,32 +445,31 @@ fn build_html(cfg: &CliArgs) -> String {
 </head>
 <body>
   <div class="app">
-    <div class="header">
+    <div class="header" onmousedown="if(event.button===0 && !event.target.closest('button')) send({{type:'drag'}})">
       <img src="data:image/png;base64,{icon_b64}" alt="Markdown Viewer" />
       <div class="header-text">
         <h1>Markdown Viewer</h1>
         <p id="subtitle"></p>
       </div>
+      <button class="header-close" type="button" aria-label="Close" onclick="cancelSetup()">&#x2715;</button>
     </div>
 
     <!-- Install Page 1: Scope -->
     <div id="page-scope" class="content hidden">
-      <div class="card">
-        <div class="section-title">Choose installation scope</div>
-        <div class="radio-group">
-          <div id="opt-current" class="radio-card" onclick="selectScope('current')">
-            <div class="radio-dot"></div>
-            <div>
-              <div class="radio-label">Current user (Recommended)</div>
-              <div class="radio-desc">Installs for your account only. No administrator rights required.</div>
-            </div>
+      <div class="section-title">Choose installation scope</div>
+      <div class="radio-group">
+        <div id="opt-current" class="radio-card" onclick="selectScope('current')">
+          <div class="radio-dot"></div>
+          <div>
+            <div class="radio-label">Current user (Recommended)</div>
+            <div class="radio-desc">Installs for your account only. No administrator rights required.</div>
           </div>
-          <div id="opt-all" class="radio-card" onclick="selectScope('all')">
-            <div class="radio-dot"></div>
-            <div>
-              <div class="radio-label">All users (Administrator)</div>
-              <div class="radio-desc">Installs for everyone on this computer in Program Files.</div>
-            </div>
+        </div>
+        <div id="opt-all" class="radio-card" onclick="selectScope('all')">
+          <div class="radio-dot"></div>
+          <div>
+            <div class="radio-label">All users (Administrator)</div>
+            <div class="radio-desc">Installs for everyone on this computer in Program Files.</div>
           </div>
         </div>
       </div>
@@ -600,6 +632,7 @@ fn main() {
     let mut builder = WindowBuilder::new()
         .with_title(title)
         .with_inner_size(LogicalSize::new(win_w, win_h))
+        .with_decorations(false)
         .with_resizable(false)
         .with_minimizable(false)
         .with_maximizable(false)
@@ -658,6 +691,9 @@ fn main() {
             Event::UserEvent(UserEvent::Ipc(raw)) => {
                 if let Ok(msg) = serde_json::from_str::<IpcMessage>(&raw) {
                     match msg {
+                        IpcMessage::Drag => {
+                            let _ = window.drag_window();
+                        }
                         IpcMessage::Browse { current_dir } => {
                             let mut dialog = rfd::FileDialog::new();
                             if !current_dir.is_empty() {
