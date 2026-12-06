@@ -1359,6 +1359,14 @@ FunctionEnd
 !macroend
 
 ; Dark theme styling helpers (installer & uninstaller)
+!macro RESTORE_HWNDPARENT_TASKBAR
+  System::Call '$SYSDIR\user32.dll::GetWindowLongW(p $HWNDPARENT, i -20) i .r0'
+  IntOp $0 $0 & 0xFFFFFF7F
+  IntOp $0 $0 | 0x00040000
+  System::Call '$SYSDIR\user32.dll::SetWindowLongW(p $HWNDPARENT, i -20, i r0)'
+  System::Call '$SYSDIR\user32.dll::SetWindowPos(p $HWNDPARENT, p 0, i 100, i 100, i 0, i 0, i 0x0015)'
+!macroend
+
 !macro DEFINE_DARK_STYLE_FUNCS UNPREFIX
 Function ${UNPREFIX}StyleGUIInit
   ${If} ${Silent}
@@ -1369,6 +1377,11 @@ Function ${UNPREFIX}StyleGUIInit
   ${If} $PassiveMode <> 1
   ${AndIf} $UpdateMode <> 1
     ShowWindow $HWNDPARENT 0
+    System::Call '$SYSDIR\user32.dll::GetWindowLongW(p $HWNDPARENT, i -20) i .r0'
+    IntOp $0 $0 | 0x00000080
+    IntOp $0 $0 & 0xFFFBFFFF
+    System::Call '$SYSDIR\user32.dll::SetWindowLongW(p $HWNDPARENT, i -20, i r0)'
+    System::Call '$SYSDIR\user32.dll::SetWindowPos(p $HWNDPARENT, p 0, i -32000, i -32000, i 0, i 0, i 0x0015)'
     Call ${UNPREFIX}CreateRestrictedWebview2TempDir
     Pop $0
     ${If} $0 = 1
@@ -1449,6 +1462,7 @@ Function ${UNPREFIX}StyleGUIInit
       ${OrIf} $GuiProcessHandle == 0
         StrCpy $GuiProcessHandle ""
         Call ${UNPREFIX}CleanupWebview2TempDir
+        !insertmacro RESTORE_HWNDPARENT_TASKBAR
         ShowWindow $HWNDPARENT 5
       ${Else}
         ${Do}
@@ -1464,6 +1478,7 @@ Function ${UNPREFIX}StyleGUIInit
             System::Call '$SYSDIR\kernel32.dll::CloseHandle(p $GuiProcessHandle)'
             StrCpy $GuiProcessHandle ""
             Call ${UNPREFIX}CleanupWebview2TempDir
+            !insertmacro RESTORE_HWNDPARENT_TASKBAR
             ShowWindow $HWNDPARENT 5
             Return
           ${EndIf}
@@ -1472,6 +1487,7 @@ Function ${UNPREFIX}StyleGUIInit
         ${If} $GuiAction == "fallback"
           Call ${UNPREFIX}WaitAndCloseGuiProcess
           Call ${UNPREFIX}CleanupWebview2TempDir
+          !insertmacro RESTORE_HWNDPARENT_TASKBAR
           ShowWindow $HWNDPARENT 5
         ${Else}
           !if "${UNPREFIX}" == "un."
@@ -1526,6 +1542,7 @@ Function ${UNPREFIX}StyleGUIInit
         ${EndIf}
       ${EndIf}
     ${Else}
+      !insertmacro RESTORE_HWNDPARENT_TASKBAR
       ShowWindow $HWNDPARENT 5
     ${EndIf}
   ${EndIf}
