@@ -798,12 +798,10 @@ fn main() {
 
     apply_dark_titlebar(&window);
 
-    let wv2_data_dir = cfg
-        .response_file
-        .as_ref()
-        .and_then(|p| p.parent())
-        .map(|dir| dir.join("wv2-data"))
-        .unwrap_or_else(|| env::temp_dir().join("mv-installer-wv2"));
+    // Keep WebView2 user-data in %TEMP%\mv-installer-wv2 rather than the
+    // ACL-restricted NSIS temp dir so elevated WebView2 AppContainer/LPAC
+    // child processes never hit ACCESS_DENIED.
+    let wv2_data_dir = env::temp_dir().join("mv-installer-wv2");
     let mut web_context = WebContext::new(Some(wv2_data_dir));
     let html = build_html(&cfg);
 
