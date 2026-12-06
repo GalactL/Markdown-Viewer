@@ -2,6 +2,8 @@ node_modules/
 .gearbox/
 dist/
 src-tauri/target/
+src-tauri/installer-gui/target/
+src-tauri/windows/installer-gui.exe
 .gearbox/worktrees/
 src-tauri/gen/
 SHA256SUMS.txt

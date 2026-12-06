@@ -21,6 +21,7 @@ pub fn run() {
             commands::open_external_url,
             commands::reveal_in_folder,
             commands::is_self_updatable,
+            commands::get_installed_language,
             watcher::watch_file,
             watcher::unwatch_file,
         ])

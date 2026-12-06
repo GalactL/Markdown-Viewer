@@ -46,6 +46,7 @@ import {
   clampZoom,
   loadSettings,
   saveSettings,
+  SETTINGS_STORAGE_KEY,
   type AppSettings,
 } from "./state/settings.ts";
 import { useTabsStore, type TabItem } from "./state/tabs.ts";
@@ -446,6 +447,11 @@ export function App({
     clearRecent,
   } = useTabsStore();
 
+  const hasSavedSettingsOnBootRef = useRef<boolean>(
+    typeof window !== "undefined" &&
+      typeof localStorage !== "undefined" &&
+      localStorage.getItem(SETTINGS_STORAGE_KEY) !== null,
+  );
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const settingsRef = useRef<AppSettings>(settings);
   settingsRef.current = settings;
@@ -610,6 +616,33 @@ export function App({
   useEffect(() => {
     document.documentElement.lang = resolvedLanguage;
   }, [resolvedLanguage]);
+
+  // On first launch (no saved settings yet), apply language chosen in Windows installer if present
+  useEffect(() => {
+    if (!isTauriRuntime() || hasSavedSettingsOnBootRef.current) {
+      return;
+    }
+    let cancelled = false;
+    void invoke<string | null>("get_installed_language")
+      .then((installedLang) => {
+        if (
+          !cancelled &&
+          (installedLang === "en" || installedLang === "fr")
+        ) {
+          setSettings((prev) =>
+            prev.language === installedLang
+              ? prev
+              : { ...prev, language: installedLang },
+          );
+        }
+      })
+      .catch(() => {
+        // Ignore if command is unavailable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Clear transient status banner
   useEffect(() => {

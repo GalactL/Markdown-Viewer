@@ -158,6 +158,40 @@ pub fn is_self_updatable() -> bool {
     cfg!(not(target_os = "linux")) || std::env::var_os("APPIMAGE").is_some()
 }
 
+pub fn parse_installed_language(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed == "en" || trimmed == "fr" {
+        Some(trimmed.to_string())
+    } else {
+        None
+    }
+}
+
+#[tauri::command]
+pub fn get_installed_language() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        let sub_path = Path::new("com.galactl.markdownviewer").join("install-language.txt");
+        if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+            let p = Path::new(&local_app_data).join(&sub_path);
+            if let Ok(content) = fs::read_to_string(p) {
+                if let Some(lang) = parse_installed_language(&content) {
+                    return Some(lang);
+                }
+            }
+        }
+        if let Some(program_data) = std::env::var_os("ProgramData") {
+            let p = Path::new(&program_data).join(&sub_path);
+            if let Ok(content) = fs::read_to_string(p) {
+                if let Some(lang) = parse_installed_language(&content) {
+                    return Some(lang);
+                }
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,5 +277,14 @@ mod tests {
             .iter()
             .any(|(k, v)| *k == "LD_LIBRARY_PATH" && v.is_none()));
         assert!(envs.iter().any(|(k, v)| *k == "LD_PRELOAD" && v.is_none()));
+    }
+
+    #[test]
+    fn parse_installed_language_accepts_en_and_fr_only() {
+        assert_eq!(parse_installed_language("en"), Some("en".to_string()));
+        assert_eq!(parse_installed_language("fr\r\n"), Some("fr".to_string()));
+        assert_eq!(parse_installed_language("  en  "), Some("en".to_string()));
+        assert_eq!(parse_installed_language("de"), None);
+        assert_eq!(parse_installed_language(""), None);
     }
 }

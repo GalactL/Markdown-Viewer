@@ -83,6 +83,24 @@ ${StrLoc}
 !define ESTIMATEDSIZE "{{estimated_size}}"
 !define STARTMENUFOLDER "{{start_menu_folder}}"
 
+!ifdef TAURIDIR
+  !if /FileExists "${TAURIDIR}\windows\installer-gui.exe"
+    !define INSTALLER_GUI_EXE "${TAURIDIR}\windows\installer-gui.exe"
+  !else if /FileExists "${TAURIDIR}\installer-gui\target\release\installer-gui.exe"
+    !define INSTALLER_GUI_EXE "${TAURIDIR}\installer-gui\target\release\installer-gui.exe"
+  !endif
+!endif
+
+Var UseModernGui
+Var GuiAction
+Var GuiScope
+Var GuiDir
+Var GuiLanguage
+Var GuiDesktopShortcut
+Var GuiStartMenuShortcut
+Var GuiRunApp
+Var GuiExitCode
+
 # additional plugins
 ;
 ; Keep above the includes below, they use plugin commands
@@ -533,14 +551,15 @@ Var Webview2VerifyResult
   Var EdgeUpdatePath
 !endif
 
-Function CleanupWebview2TempDir
+!macro DEFINE_TEMPDIR_FUNCS UNPREFIX
+Function ${UNPREFIX}CleanupWebview2TempDir
   ${If} $Webview2TempDir != ""
     RMDir /r "$Webview2TempDir"
     StrCpy $Webview2TempDir ""
   ${EndIf}
 FunctionEnd
 
-Function CreateRestrictedWebview2TempDir
+Function ${UNPREFIX}CreateRestrictedWebview2TempDir
   StrCpy $Webview2TempDir ""
   System::Alloc 16
   Pop $1
@@ -600,6 +619,10 @@ Function CreateRestrictedWebview2TempDir
 
   Push 1
 FunctionEnd
+!macroend
+
+!insertmacro DEFINE_TEMPDIR_FUNCS ""
+!insertmacro DEFINE_TEMPDIR_FUNCS "un."
 
 Function VerifyWebview2Authenticode
   ; Expects $Webview2InstallerPath to be set; pushes 1 if valid, 0 otherwise
@@ -856,20 +879,47 @@ Section Install
     WriteRegStr SHCTX "${UNINSTKEY}" "HelpLink" "${HOMEPAGE}"
   !endif
 
-  ; Create start menu shortcut
-  !if "${STARTMENUFOLDER}" != ""
-    !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
-      Call CreateOrUpdateStartMenuShortcut
-    !insertmacro MUI_STARTMENU_WRITE_END
-  !else
-    StrCpy $AppStartMenuFolder ""
-    Call CreateOrUpdateStartMenuShortcut
-  !endif
+  ; Persist chosen installer language for Markdown Viewer first-launch detection
+  ${If} $GuiLanguage == "en"
+  ${OrIf} $GuiLanguage == "fr"
+    !if "${INSTALLMODE}" == "both"
+      ${If} $MultiUser.InstallMode == "AllUsers"
+        StrCpy $0 "$APPDATA\${BUNDLEID}"
+      ${Else}
+        StrCpy $0 "$LOCALAPPDATA\${BUNDLEID}"
+      ${EndIf}
+    !else if "${INSTALLMODE}" == "perMachine"
+      StrCpy $0 "$APPDATA\${BUNDLEID}"
+    !else
+      StrCpy $0 "$LOCALAPPDATA\${BUNDLEID}"
+    !endif
+    CreateDirectory "$0"
+    FileOpen $1 "$0\install-language.txt" w
+    ${If} $1 != ""
+      FileWrite $1 "$GuiLanguage"
+      FileClose $1
+    ${EndIf}
+  ${EndIf}
 
-  ; Create desktop shortcut for silent and passive installers
-  ; because finish page will be skipped
+  ; Create start menu shortcut
+  ${If} $UseModernGui <> 1
+  ${OrIf} $GuiStartMenuShortcut == "1"
+    !if "${STARTMENUFOLDER}" != ""
+      !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
+        Call CreateOrUpdateStartMenuShortcut
+      !insertmacro MUI_STARTMENU_WRITE_END
+    !else
+      StrCpy $AppStartMenuFolder ""
+      Call CreateOrUpdateStartMenuShortcut
+    !endif
+  ${EndIf}
+
+  ; Create desktop shortcut for silent/passive installers or when checked in modern GUI
   ${If} $PassiveMode = 1
   ${OrIf} ${Silent}
+    Call CreateOrUpdateDesktopShortcut
+  ${ElseIf} $UseModernGui = 1
+  ${AndIf} $GuiDesktopShortcut == "1"
     Call CreateOrUpdateDesktopShortcut
   ${EndIf}
 
@@ -877,8 +927,9 @@ Section Install
     !insertmacro NSIS_HOOK_POSTINSTALL
   !endif
 
-  ; Auto close this page for passive mode
+  ; Auto close this page for passive mode or modern WebView2 GUI
   ${If} $PassiveMode = 1
+  ${OrIf} $UseModernGui = 1
     SetAutoClose true
   ${EndIf}
 SectionEnd
@@ -898,6 +949,9 @@ Function .onInstSuccess
       ${GetOptions} $CMDLINE "/ARGS" $LaunchArgs
       nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$LaunchArgs"
     ${EndIf}
+  ${ElseIf} $UseModernGui = 1
+  ${AndIf} $GuiRunApp == "1"
+    nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
   ${EndIf}
 FunctionEnd
 
@@ -1059,9 +1113,10 @@ Section Uninstall
     !insertmacro NSIS_HOOK_POSTUNINSTALL
   !endif
 
-  ; Auto close if passive mode or updating
+  ; Auto close if passive mode, updating, or modern WebView2 GUI
   ${If} $PassiveMode = 1
   ${OrIf} $UpdateMode = 1
+  ${OrIf} $UseModernGui = 1
     SetAutoClose true
   ${EndIf}
 SectionEnd
@@ -1097,11 +1152,81 @@ Function Skip
 FunctionEnd
 
 Function SkipIfPassive
-  ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
+  ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
+  ${IfThen} $UseModernGui = 1 ${|} Abort ${|}
 FunctionEnd
 Function un.SkipIfPassive
-  ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
+  ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
+  ${IfThen} $UseModernGui = 1 ${|} Abort ${|}
 FunctionEnd
+
+!macro TRIM_NEWLINE VAR
+  ${Do}
+    StrCpy $9 ${VAR} 1 -1
+    ${If} $9 == "$\r"
+    ${OrIf} $9 == "$\n"
+      StrCpy ${VAR} ${VAR} -1
+    ${Else}
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+!macroend
+
+!macro PARSE_GUI_RESPONSE
+  StrCpy $GuiAction ""
+  StrCpy $GuiScope ""
+  StrCpy $GuiDir ""
+  StrCpy $GuiLanguage ""
+  StrCpy $GuiDesktopShortcut "1"
+  StrCpy $GuiStartMenuShortcut "1"
+  StrCpy $GuiRunApp "1"
+  ClearErrors
+  FileOpen $1 "$Webview2TempDir\response.txt" r
+  ${If} $1 != ""
+    ${Do}
+      FileRead $1 $2
+      ${If} ${Errors}
+        ${ExitDo}
+      ${EndIf}
+      !insertmacro TRIM_NEWLINE $2
+      StrCpy $3 $2 7
+      ${If} $3 == "action="
+        StrCpy $GuiAction $2 "" 7
+      ${Else}
+        StrCpy $3 $2 6
+        ${If} $3 == "scope="
+          StrCpy $GuiScope $2 "" 6
+        ${Else}
+          StrCpy $3 $2 4
+          ${If} $3 == "dir="
+            StrCpy $GuiDir $2 "" 4
+          ${Else}
+            StrCpy $3 $2 9
+            ${If} $3 == "language="
+              StrCpy $GuiLanguage $2 "" 9
+            ${Else}
+              StrCpy $3 $2 17
+              ${If} $3 == "desktop_shortcut="
+                StrCpy $GuiDesktopShortcut $2 "" 17
+              ${Else}
+                StrCpy $3 $2 19
+                ${If} $3 == "startmenu_shortcut="
+                  StrCpy $GuiStartMenuShortcut $2 "" 19
+                ${Else}
+                  StrCpy $3 $2 8
+                  ${If} $3 == "run_app="
+                    StrCpy $GuiRunApp $2 "" 8
+                  ${EndIf}
+                ${EndIf}
+              ${EndIf}
+            ${EndIf}
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${Loop}
+    FileClose $1
+  ${EndIf}
+!macroend
 
 ; Dark theme styling helpers (installer & uninstaller)
 !macro DEFINE_DARK_STYLE_FUNCS UNPREFIX
@@ -1109,6 +1234,102 @@ Function ${UNPREFIX}StyleGUIInit
   ${If} ${Silent}
     Return
   ${EndIf}
+  StrCpy $UseModernGui 0
+!ifdef INSTALLER_GUI_EXE
+  ${If} $PassiveMode <> 1
+  ${AndIf} $UpdateMode <> 1
+    ShowWindow $HWNDPARENT 0
+    Call ${UNPREFIX}CreateRestrictedWebview2TempDir
+    Pop $0
+    ${If} $0 = 1
+      File "/oname=$Webview2TempDir\installer-gui.exe" "${INSTALLER_GUI_EXE}"
+      !if "${UNPREFIX}" == "un."
+        StrCpy $8 ""
+        ClearErrors
+        FileOpen $1 "$LOCALAPPDATA\${BUNDLEID}\install-language.txt" r
+        ${If} $1 == ""
+          ClearErrors
+          FileOpen $1 "$APPDATA\${BUNDLEID}\install-language.txt" r
+        ${EndIf}
+        ${If} $1 != ""
+          FileRead $1 $8
+          FileClose $1
+          !insertmacro TRIM_NEWLINE $8
+        ${EndIf}
+        ClearErrors
+        ${If} $8 == "en"
+        ${OrIf} $8 == "fr"
+          ExecWait '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --language "$8" --response-file "$Webview2TempDir\response.txt"' $GuiExitCode
+        ${Else}
+          ExecWait '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --response-file "$Webview2TempDir\response.txt"' $GuiExitCode
+        ${EndIf}
+      !else
+        StrCpy $8 "current"
+        !if "${INSTALLMODE}" == "both"
+          ${If} $MultiUser.InstallMode == "AllUsers"
+            StrCpy $8 "all"
+          ${EndIf}
+        !else if "${INSTALLMODE}" == "perMachine"
+          StrCpy $8 "all"
+        !endif
+        ${If} ${RunningX64}
+          StrCpy $7 "$PROGRAMFILES64\${PRODUCTNAME}"
+        ${Else}
+          StrCpy $7 "$PROGRAMFILES32\${PRODUCTNAME}"
+        ${EndIf}
+        ExecWait '"$Webview2TempDir\installer-gui.exe" --mode install --version "${VERSION}" --default-user-dir "$LOCALAPPDATA\${PRODUCTNAME}" --default-all-dir "$7" --default-scope "$8" --response-file "$Webview2TempDir\response.txt"' $GuiExitCode
+      !endif
+      ${If} $GuiExitCode = 42
+        Call ${UNPREFIX}CleanupWebview2TempDir
+        ShowWindow $HWNDPARENT 5
+      ${ElseIf} $GuiExitCode = 0
+        !insertmacro PARSE_GUI_RESPONSE
+        Call ${UNPREFIX}CleanupWebview2TempDir
+        !if "${UNPREFIX}" == "un."
+          ${If} $GuiAction == "uninstall"
+            StrCpy $UseModernGui 1
+          ${Else}
+            Quit
+          ${EndIf}
+        !else
+          ${If} $GuiAction == "install"
+            StrCpy $UseModernGui 1
+            !if "${INSTALLMODE}" == "both"
+              ${If} $GuiScope == "all"
+                StrCpy $MultiUser.InstallMode "AllUsers"
+                SetShellVarContext all
+              ${Else}
+                StrCpy $MultiUser.InstallMode "CurrentUser"
+                SetShellVarContext current
+              ${EndIf}
+            !endif
+            ${If} $GuiDir != ""
+              StrCpy $INSTDIR "$GuiDir"
+            ${EndIf}
+            Call IsInstDirValid
+            Pop $0
+            ${If} $0 = 0
+              ShowWindow $HWNDPARENT 5
+              MessageBox MB_ICONSTOP "Invalid installation directory: $INSTDIR"
+              SetErrorLevel 2
+              Quit
+            ${EndIf}
+            !if "${STARTMENUFOLDER}" != ""
+              StrCpy $AppStartMenuFolder "${STARTMENUFOLDER}"
+            !endif
+          ${Else}
+            Quit
+          ${EndIf}
+        !endif
+      ${Else}
+        Call ${UNPREFIX}CleanupWebview2TempDir
+        ShowWindow $HWNDPARENT 5
+      ${EndIf}
+    ${Else}
+      ShowWindow $HWNDPARENT 5
+    ${EndIf}
+  ${EndIf}
+!endif
   SetCtlColors $HWNDPARENT ${DARK_TEXT} ${DARK_BG}
   ; Header background, title, subtitle, and branding text
   GetDlgItem $0 $HWNDPARENT 1034
@@ -1168,6 +1389,12 @@ Function ${UNPREFIX}StylePageDark
 FunctionEnd
 
 Function ${UNPREFIX}StyleInstFilesDark
+  ${If} $UseModernGui = 1
+    ShowWindow $HWNDPARENT 0
+    HideWindow
+    SetAutoClose true
+    Return
+  ${EndIf}
   Call ${UNPREFIX}StyleChildControlsDark
 FunctionEnd
 !macroend
@@ -1176,6 +1403,9 @@ FunctionEnd
 !insertmacro DEFINE_DARK_STYLE_FUNCS "un."
 
 Function PageReinstallDark
+  ${If} $UseModernGui = 1
+    Abort
+  ${EndIf}
   Call FindWixInstall
   ${If} $WixSearchResult != ""
     StrCpy $WixUninstallKey "$WixSearchResult"

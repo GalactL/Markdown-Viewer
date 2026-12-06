@@ -118,6 +118,10 @@ jobs:
           [IO.File]::WriteAllText($signConfigPath, $signConfig)
           "EXTRA_TAURI_ARGS=--config `"$signConfigPath`"" >> $env:GITHUB_ENV
 
+      - name: Build Windows installer GUI
+        if: matrix.platform == 'windows-latest'
+        run: cargo build --release --manifest-path src-tauri/installer-gui/Cargo.toml
+
       - name: Build and publish Tauri installers
         uses: tauri-apps/tauri-action@v0
         env:

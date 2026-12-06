@@ -1,0 +1,1211 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use serde::Deserialize;
+use std::env;
+use std::fs;
+use std::path::PathBuf;
+use std::process;
+use tao::dpi::{LogicalPosition, LogicalSize};
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::window::WindowBuilder;
+use wry::{WebContext, WebViewBuilder};
+
+#[cfg(target_os = "windows")]
+use tao::platform::windows::WindowExtWindows;
+
+const ICON_PNG: &[u8] = include_bytes!("../../icons/128x128.png");
+
+#[derive(Clone, Debug)]
+struct CliArgs {
+    mode: String,
+    version: String,
+    default_user_dir: String,
+    default_all_dir: String,
+    default_scope: String,
+    default_language: String,
+    response_file: Option<PathBuf>,
+}
+
+impl Default for CliArgs {
+    fn default() -> Self {
+        Self {
+            mode: "install".to_string(),
+            version: "0.5.1".to_string(),
+            default_user_dir: String::new(),
+            default_all_dir: String::new(),
+            default_scope: "current".to_string(),
+            default_language: "en".to_string(),
+            response_file: None,
+        }
+    }
+}
+
+fn parse_args() -> CliArgs {
+    let mut cfg = CliArgs::default();
+    let mut args = env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--mode" => {
+                if let Some(v) = args.next() {
+                    cfg.mode = v;
+                }
+            }
+            "--version" => {
+                if let Some(v) = args.next() {
+                    cfg.version = v;
+                }
+            }
+            "--default-user-dir" => {
+                if let Some(v) = args.next() {
+                    cfg.default_user_dir = v;
+                }
+            }
+            "--default-all-dir" => {
+                if let Some(v) = args.next() {
+                    cfg.default_all_dir = v;
+                }
+            }
+            "--default-scope" => {
+                if let Some(v) = args.next() {
+                    cfg.default_scope = v;
+                }
+            }
+            "--language" => {
+                if let Some(v) = args.next() {
+                    if v == "fr" || v == "en" {
+                        cfg.default_language = v;
+                    }
+                }
+            }
+            "--response-file" => {
+                if let Some(v) = args.next() {
+                    cfg.response_file = Some(PathBuf::from(v));
+                }
+            }
+            _ => {}
+        }
+    }
+    cfg
+}
+
+fn encode_base64(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "windows")]
+fn apply_dark_titlebar(window: &tao::window::Window) {
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            dw_attribute: u32,
+            pv_attribute: *const i32,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+
+    let hwnd = window.hwnd() as isize;
+    let enable: i32 = 1;
+    unsafe {
+        let _ = DwmSetWindowAttribute(hwnd, 20, &enable, std::mem::size_of::<i32>() as u32);
+        let _ = DwmSetWindowAttribute(hwnd, 19, &enable, std::mem::size_of::<i32>() as u32);
+        // DWMWA_CAPTION_COLOR (35): #0F1F3A in COLORREF (0x00BBGGRR)
+        let caption_color: i32 = 0x003A_1F0F;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            35,
+            &caption_color,
+            std::mem::size_of::<i32>() as u32,
+        );
+        // DWMWA_BORDER_COLOR (34): #1E3A5F in COLORREF (0x005F3A1E)
+        let border_color: i32 = 0x005F_3A1E;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            34,
+            &border_color,
+            std::mem::size_of::<i32>() as u32,
+        );
+        // DWMWA_WINDOW_CORNER_PREFERENCE (33): DWMWCP_ROUND (2)
+        let corner_pref: i32 = 2;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            33,
+            &corner_pref,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn apply_dark_titlebar(_window: &tao::window::Window) {}
+
+#[derive(Deserialize)]
+#[serde(tag = "type")]
+enum IpcMessage {
+    #[serde(rename = "drag")]
+    Drag,
+    #[serde(rename = "browse")]
+    Browse { current_dir: String },
+    #[serde(rename = "confirm")]
+    Confirm {
+        action: String,
+        scope: String,
+        dir: String,
+        language: String,
+        #[serde(default)]
+        desktop_shortcut: bool,
+        #[serde(default)]
+        startmenu_shortcut: bool,
+        #[serde(default)]
+        run_app: bool,
+    },
+    #[serde(rename = "cancel")]
+    Cancel,
+}
+
+#[derive(Debug)]
+enum UserEvent {
+    Ipc(String),
+}
+
+fn write_response(
+    path: &Option<PathBuf>,
+    action: &str,
+    scope: &str,
+    dir: &str,
+    language: &str,
+    desktop_shortcut: bool,
+    startmenu_shortcut: bool,
+    run_app: bool,
+) {
+    if let Some(ref p) = path {
+        let content = format!(
+            "action={}\nscope={}\ndir={}\nlanguage={}\ndesktop_shortcut={}\nstartmenu_shortcut={}\nrun_app={}\n",
+            action,
+            scope,
+            dir,
+            language,
+            if desktop_shortcut { "1" } else { "0" },
+            if startmenu_shortcut { "1" } else { "0" },
+            if run_app { "1" } else { "0" }
+        );
+        let _ = fs::write(p, content);
+    }
+}
+
+fn build_html(cfg: &CliArgs) -> String {
+    let icon_b64 = encode_base64(ICON_PNG);
+    let mode_json = serde_json::to_string(&cfg.mode).unwrap_or_else(|_| "\"install\"".into());
+    let version_json = serde_json::to_string(&cfg.version).unwrap_or_else(|_| "\"0.5.1\"".into());
+    let user_dir_json =
+        serde_json::to_string(&cfg.default_user_dir).unwrap_or_else(|_| "\"\"".into());
+    let all_dir_json =
+        serde_json::to_string(&cfg.default_all_dir).unwrap_or_else(|_| "\"\"".into());
+    let scope_json =
+        serde_json::to_string(&cfg.default_scope).unwrap_or_else(|_| "\"current\"".into());
+    let lang_json =
+        serde_json::to_string(&cfg.default_language).unwrap_or_else(|_| "\"en\"".into());
+
+    format!(
+        r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  * {{
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }}
+  html, body {{
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #0B1528;
+    color: #F8FAFC;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+  }}
+  .app {{
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    background: #0B1528;
+    border: 1px solid #1E3A5F;
+  }}
+  .header {{
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 24px;
+    background: #0F1F3A;
+    border-bottom: 1px solid #1E3356;
+    cursor: default;
+  }}
+  .header-close {{
+    margin-left: auto;
+    align-self: flex-start;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 6px;
+    background: transparent;
+    border: none;
+    color: #94A3B8;
+    font-size: 18px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }}
+  .header-close:hover {{
+    background: #1B335C;
+    color: #F8FAFC;
+  }}
+  .header img {{
+    width: 48px;
+    height: 48px;
+    border-radius: 10px;
+    flex-shrink: 0;
+  }}
+  .header-text h1 {{
+    margin: 0;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: #F8FAFC;
+  }}
+  .header-text p {{
+    margin: 3px 0 0;
+    font-size: 12.5px;
+    color: #94A3B8;
+  }}
+  .content {{
+    flex: 1;
+    padding: 18px 24px 6px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+  }}
+  .dropdown {{
+    position: relative;
+    width: 240px;
+    max-width: 100%;
+  }}
+  .dropdown-trigger {{
+    width: 100%;
+    height: 40px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #132647;
+    border: 1.5px solid #1E3A5F;
+    border-radius: 8px;
+    color: #F8FAFC;
+    font-size: 13.5px;
+    font-weight: 500;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }}
+  .dropdown-trigger:hover {{
+    background: #162E57;
+    border-color: #2B4F82;
+  }}
+  .dropdown.is-open .dropdown-trigger,
+  .dropdown-trigger.open {{
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    border-color: #38BDF8;
+    border-bottom-color: #1E3A5F;
+  }}
+  .dropdown-trigger:focus {{
+    outline: none;
+    border-color: #38BDF8;
+  }}
+  .dropdown-chevron {{
+    flex-shrink: 0;
+    transition: transform 0.15s ease;
+  }}
+  .dropdown.is-open .dropdown-chevron,
+  .dropdown-trigger.open .dropdown-chevron {{
+    transform: rotate(180deg);
+  }}
+  .dropdown-menu {{
+    position: absolute;
+    top: 100%;
+    left: 0;
+    width: 100%;
+    background: #132647;
+    border: 1.5px solid #38BDF8;
+    border-top: none;
+    border-radius: 0 0 8px 8px;
+    padding: 4px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }}
+  .dropdown-option {{
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 6px;
+    background: transparent;
+    border: none;
+    color: #CBD5E1;
+    font-size: 13.5px;
+    font-weight: 500;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.12s ease, color 0.12s ease;
+  }}
+  .dropdown-option:hover {{
+    background: rgba(56, 189, 248, 0.16);
+    color: #F8FAFC;
+  }}
+  .dropdown-option.active {{
+    color: #38BDF8;
+    font-weight: 600;
+  }}
+  .dropdown-check {{
+    opacity: 0;
+    font-size: 13px;
+    color: #38BDF8;
+  }}
+  .dropdown-option.active .dropdown-check {{
+    opacity: 1;
+  }}
+  .card {{
+    background: #132647;
+    border: 1px solid #1F3A66;
+    border-radius: 10px;
+    padding: 16px 18px;
+  }}
+  .section-title {{
+    margin: 0 0 10px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #CBD5E1;
+  }}
+  .radio-group {{
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }}
+  .radio-card {{
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-height: 66px;
+    box-sizing: border-box;
+    padding: 13px 16px;
+    background: #132647;
+    border: 1.5px solid #1F3A66;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }}
+  .radio-card:hover {{
+    border-color: #38BDF8;
+    background: #162E57;
+  }}
+  .radio-card.selected {{
+    border-color: #38BDF8;
+    background: #16305A;
+  }}
+  .radio-dot {{
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+    border-radius: 50%;
+    border: 2px solid #476599;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }}
+  .radio-card.selected .radio-dot {{
+    border-color: #38BDF8;
+    background: #38BDF8;
+  }}
+  .radio-dot::after {{
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #0B1528;
+    opacity: 0;
+  }}
+  .radio-card.selected .radio-dot::after {{
+    opacity: 1;
+  }}
+  .radio-label {{
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #F8FAFC;
+  }}
+  .radio-desc {{
+    margin-top: 2px;
+    font-size: 12px;
+    color: #94A3B8;
+  }}
+  .field-label {{
+    display: block;
+    margin-bottom: 8px;
+    font-size: 12.5px;
+    color: #94A3B8;
+    font-weight: 500;
+  }}
+  .path-row {{
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }}
+  .path-input {{
+    flex: 1;
+    height: 36px;
+    padding: 0 12px;
+    background: #0B1528;
+    border: 1px solid #264475;
+    border-radius: 7px;
+    color: #F8FAFC;
+    font-size: 12.5px;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    outline: none;
+    user-select: text;
+    -webkit-user-select: text;
+  }}
+  .path-input:focus {{
+    border-color: #38BDF8;
+  }}
+  .path-input[readonly] {{
+    color: #E2E8F0;
+  }}
+  .meta-note {{
+    margin: 10px 0 0;
+    font-size: 12px;
+    color: #94A3B8;
+  }}
+  .checkbox-list {{
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }}
+  .checkbox-item {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 0;
+    font-size: 13px;
+    color: #E2E8F0;
+    cursor: pointer;
+  }}
+  .checkbox-item:hover {{
+    color: #F8FAFC;
+  }}
+  .checkbox-item input[type="checkbox"] {{
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: #38BDF8;
+    cursor: pointer;
+  }}
+  .uninstall-heading {{
+    margin: 0 0 12px;
+    font-size: 16px;
+    font-weight: 700;
+    color: #F8FAFC;
+  }}
+  .footer {{
+    padding: 12px 24px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }}
+  .footer-right {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+  }}
+  button {{
+    height: 34px;
+    padding: 0 18px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  }}
+  .btn-secondary {{
+    background: #132647;
+    border-color: #264475;
+    color: #E2E8F0;
+  }}
+  .btn-secondary:hover {{
+    background: #19325C;
+    border-color: #3B5F99;
+  }}
+  .btn-primary {{
+    background: #38BDF8;
+    color: #071324;
+  }}
+  .btn-primary:hover {{
+    background: #56CCF9;
+  }}
+  .btn-danger {{
+    background: #EF4444;
+    color: #FFFFFF;
+  }}
+  .btn-danger:hover {{
+    background: #F87171;
+  }}
+  .btn-danger-muted {{
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    color: #FCA5A5;
+  }}
+  .btn-danger-muted:hover {{
+    background: rgba(239, 68, 68, 0.24);
+    border-color: rgba(239, 68, 68, 0.55);
+    color: #FEE2E2;
+  }}
+  .hidden {{
+    display: none !important;
+  }}
+  .confirm-backdrop {{
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 10, 20, 0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 50;
+  }}
+  .confirm-card {{
+    width: 100%;
+    max-width: 360px;
+    background: #0F1F3A;
+    border: 1px solid #1E3A5F;
+    border-radius: 10px;
+    padding: 18px 20px;
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
+  }}
+  .confirm-title {{
+    margin: 0 0 6px;
+    font-size: 15.5px;
+    font-weight: 700;
+    color: #F8FAFC;
+  }}
+  .confirm-body {{
+    margin: 0 0 16px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #CBD5E1;
+  }}
+  .confirm-actions {{
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }}
+</style>
+</head>
+<body>
+  <div class="app">
+    <div class="header" onmousedown="if(event.button===0 && !event.target.closest('button')) send({{type:'drag'}})">
+      <img src="data:image/png;base64,{icon_b64}" alt="Markdown Viewer" />
+      <div class="header-text">
+        <h1>Markdown Viewer</h1>
+        <p id="subtitle"></p>
+      </div>
+      <button class="header-close" type="button" aria-label="Close" onclick="requestCancel()">&#x2715;</button>
+    </div>
+
+    <!-- Install Page 1: Language -->
+    <div id="page-lang" class="content hidden">
+      <div id="lang-title" class="section-title">Choose language</div>
+      <div id="lang-dropdown" class="dropdown">
+        <button id="lang-trigger" type="button" class="dropdown-trigger" aria-haspopup="listbox" aria-expanded="false" onclick="toggleLangMenu(event)">
+          <span id="lang-trigger-label">English</span>
+          <svg class="dropdown-chevron" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div id="lang-menu" class="dropdown-menu hidden" role="listbox">
+          <button id="lang-opt-en" type="button" class="dropdown-option" role="option" onclick="chooseLanguage('en')">
+            <span>English</span>
+            <span class="dropdown-check">&#x2713;</span>
+          </button>
+          <button id="lang-opt-fr" type="button" class="dropdown-option" role="option" onclick="chooseLanguage('fr')">
+            <span>Fran&#x00e7;ais</span>
+            <span class="dropdown-check">&#x2713;</span>
+          </button>
+        </div>
+      </div>
+      <p id="lang-note" class="meta-note">Select the language for setup and Markdown Viewer.</p>
+    </div>
+
+    <!-- Install Page 2: Scope -->
+    <div id="page-scope" class="content hidden">
+      <div id="scope-title" class="section-title">Choose installation scope</div>
+      <div class="radio-group">
+        <div id="opt-current" class="radio-card" onclick="selectScope('current')">
+          <div class="radio-dot"></div>
+          <div>
+            <div id="scope-current-label" class="radio-label">Current user (Recommended)</div>
+            <div id="scope-current-desc" class="radio-desc">Installs for your account only. No administrator rights required.</div>
+          </div>
+        </div>
+        <div id="opt-all" class="radio-card" onclick="selectScope('all')">
+          <div class="radio-dot"></div>
+          <div>
+            <div id="scope-all-label" class="radio-label">All users (Administrator)</div>
+            <div id="scope-all-desc" class="radio-desc">Installs for everyone on this computer in Program Files.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Install Page 3: Location -->
+    <div id="page-dir" class="content hidden">
+      <div class="card">
+        <label id="dir-label" class="field-label" for="install-dir">Install Location</label>
+        <div class="path-row">
+          <input id="install-dir" class="path-input" type="text" spellcheck="false" />
+          <button id="btn-browse" class="btn-secondary" type="button" onclick="browseDir()">Browse...</button>
+        </div>
+        <p class="meta-note" id="scope-summary"></p>
+      </div>
+    </div>
+
+    <!-- Install Page 4: Shortcuts & Launch -->
+    <div id="page-options" class="content hidden">
+      <div id="options-title" class="section-title">Installation Options</div>
+      <div class="checkbox-list">
+        <label class="checkbox-item">
+          <input id="chk-desktop" type="checkbox" checked />
+          <span id="lbl-desktop">Create desktop shortcut</span>
+        </label>
+        <label class="checkbox-item">
+          <input id="chk-startmenu" type="checkbox" checked />
+          <span id="lbl-startmenu">Create Start Menu shortcut</span>
+        </label>
+        <label class="checkbox-item">
+          <input id="chk-run" type="checkbox" checked />
+          <span id="lbl-run">Launch Markdown Viewer after installation</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Uninstall Page -->
+    <div id="page-uninstall" class="content hidden">
+      <div class="card">
+        <div id="uninstall-heading" class="uninstall-heading">Uninstall Markdown Viewer?</div>
+        <label id="uninstall-label" class="field-label" for="uninstall-dir">Installed location:</label>
+        <input id="uninstall-dir" class="path-input" type="text" readonly />
+        <p id="uninstall-status" class="meta-note">Status: Ready to remove application files and shortcuts.</p>
+      </div>
+    </div>
+
+    <div class="footer">
+      <button id="btn-back" class="btn-secondary hidden" type="button" onclick="goBack()">&lt; Back</button>
+      <div class="footer-right">
+        <button id="btn-cancel" class="btn-secondary" type="button" onclick="requestCancel()">Cancel</button>
+        <button id="btn-next" class="btn-primary hidden" type="button" onclick="goNext()">Next &gt;</button>
+        <button id="btn-install" class="btn-primary hidden" type="button" onclick="confirmInstall()">Install</button>
+        <button id="btn-uninstall" class="btn-danger hidden" type="button" onclick="confirmUninstall()">Uninstall</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cancel Confirmation Overlay -->
+  <div id="confirm-overlay" class="confirm-backdrop hidden" onclick="if(event.target===this) dismissCancel()">
+    <div class="confirm-card" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <h2 id="confirm-title" class="confirm-title">Cancel setup?</h2>
+      <p id="confirm-body" class="confirm-body">Are you sure you want to cancel the installation?</p>
+      <div class="confirm-actions">
+        <button id="btn-confirm-yes" class="btn-danger-muted" type="button" onclick="cancelSetup()">Yes, quit</button>
+        <button id="btn-confirm-continue" class="btn-primary" type="button" onclick="dismissCancel()">Continue</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const MODE = {mode_json};
+  const VERSION = {version_json};
+  const DEFAULT_USER_DIR = {user_dir_json};
+  const DEFAULT_ALL_DIR = {all_dir_json};
+  let scope = {scope_json} === "all" ? "all" : "current";
+  let lang = {lang_json} === "fr" ? "fr" : "en";
+  let currentPage = 1;
+  let customDirEdited = false;
+
+  const I18N = {{
+    en: {{
+      setupSubtitle: `v${{VERSION}} — Windows Setup`,
+      uninstallSubtitle: `v${{VERSION}} — Uninstall`,
+      langTitle: "Choose language",
+      langNote: "Select the language for setup and Markdown Viewer.",
+      scopeTitle: "Choose installation scope",
+      currentLabel: "Current user (Recommended)",
+      currentDesc: "Installs for your account only. No administrator rights required.",
+      allLabel: "All users (Administrator)",
+      allDesc: "Installs for everyone on this computer in Program Files.",
+      dirLabel: "Install Location",
+      browse: "Browse...",
+      optionsTitle: "Installation Options",
+      chkDesktop: "Create desktop shortcut",
+      chkStartMenu: "Create Start Menu shortcut",
+      chkRun: "Launch Markdown Viewer after installation",
+      scopeSummaryCurrent: "Scope: Current user (Recommended)",
+      scopeSummaryAll: "Scope: All users (Administrator)",
+      uninstallHeading: "Uninstall Markdown Viewer?",
+      uninstallLabel: "Installed location:",
+      uninstallStatus: "Status: Ready to remove application files and shortcuts.",
+      back: "< Back",
+      cancel: "Cancel",
+      next: "Next >",
+      install: "Install",
+      uninstall: "Uninstall",
+      cancelInstallTitle: "Cancel setup?",
+      cancelInstallBody: "Are you sure you want to cancel the installation?",
+      cancelUninstallTitle: "Cancel uninstall?",
+      cancelUninstallBody: "Are you sure you want to cancel?",
+      confirmContinue: "Continue",
+      confirmYesCancel: "Yes, quit"
+    }},
+    fr: {{
+      setupSubtitle: `v${{VERSION}} — Installation Windows`,
+      uninstallSubtitle: `v${{VERSION}} — Désinstallation`,
+      langTitle: "Choisir la langue",
+      langNote: "Choisissez la langue de l'installation et de Markdown Viewer.",
+      scopeTitle: "Type d'installation",
+      currentLabel: "Utilisateur actuel (Recommandé)",
+      currentDesc: "Installe uniquement pour votre session. Aucun droit administrateur requis.",
+      allLabel: "Tous les utilisateurs (Administrateur)",
+      allDesc: "Installe pour tous les utilisateurs dans Program Files.",
+      dirLabel: "Dossier d'installation",
+      browse: "Parcourir...",
+      optionsTitle: "Options d'installation",
+      chkDesktop: "Créer un raccourci sur le Bureau",
+      chkStartMenu: "Créer un raccourci dans le menu Démarrer",
+      chkRun: "Lancer Markdown Viewer après l'installation",
+      scopeSummaryCurrent: "Portée : Utilisateur actuel (Recommandé)",
+      scopeSummaryAll: "Portée : Tous les utilisateurs (Administrateur)",
+      uninstallHeading: "Désinstaller Markdown Viewer ?",
+      uninstallLabel: "Emplacement installé :",
+      uninstallStatus: "Statut : Prêt à supprimer l'application et les raccourcis.",
+      back: "< Retour",
+      cancel: "Annuler",
+      next: "Suivant >",
+      install: "Installer",
+      uninstall: "Désinstaller",
+      cancelInstallTitle: "Annuler l'installation ?",
+      cancelInstallBody: "Êtes-vous sûr de vouloir annuler l'installation ?",
+      cancelUninstallTitle: "Annuler la désinstallation ?",
+      cancelUninstallBody: "Êtes-vous sûr de vouloir annuler ?",
+      confirmContinue: "Continuer",
+      confirmYesCancel: "Oui, quitter"
+    }}
+  }};
+
+  const subtitleEl = document.getElementById("subtitle");
+  const pageLang = document.getElementById("page-lang");
+  const pageScope = document.getElementById("page-scope");
+  const pageDir = document.getElementById("page-dir");
+  const pageOptions = document.getElementById("page-options");
+  const pageUninstall = document.getElementById("page-uninstall");
+  const btnBack = document.getElementById("btn-back");
+  const btnCancel = document.getElementById("btn-cancel");
+  const btnNext = document.getElementById("btn-next");
+  const btnInstall = document.getElementById("btn-install");
+  const btnUninstall = document.getElementById("btn-uninstall");
+  const dirInput = document.getElementById("install-dir");
+  const uninstallDirInput = document.getElementById("uninstall-dir");
+  const scopeSummary = document.getElementById("scope-summary");
+
+  dirInput.addEventListener("input", () => {{ customDirEdited = true; }});
+
+  function send(msg) {{
+    window.ipc.postMessage(JSON.stringify(msg));
+  }}
+
+  function defaultDirFor(s) {{
+    return s === "all" ? DEFAULT_ALL_DIR : DEFAULT_USER_DIR;
+  }}
+
+  function applyTranslations() {{
+    const t = I18N[lang];
+    subtitleEl.textContent = MODE === "uninstall" ? t.uninstallSubtitle : t.setupSubtitle;
+    document.getElementById("lang-title").textContent = t.langTitle;
+    document.getElementById("lang-note").textContent = t.langNote;
+    document.getElementById("scope-title").textContent = t.scopeTitle;
+    document.getElementById("scope-current-label").textContent = t.currentLabel;
+    document.getElementById("scope-current-desc").textContent = t.currentDesc;
+    document.getElementById("scope-all-label").textContent = t.allLabel;
+    document.getElementById("scope-all-desc").textContent = t.allDesc;
+    document.getElementById("dir-label").textContent = t.dirLabel;
+    document.getElementById("btn-browse").textContent = t.browse;
+    document.getElementById("options-title").textContent = t.optionsTitle;
+    document.getElementById("lbl-desktop").textContent = t.chkDesktop;
+    document.getElementById("lbl-startmenu").textContent = t.chkStartMenu;
+    document.getElementById("lbl-run").textContent = t.chkRun;
+    document.getElementById("uninstall-heading").textContent = t.uninstallHeading;
+    document.getElementById("uninstall-label").textContent = t.uninstallLabel;
+    document.getElementById("uninstall-status").textContent = t.uninstallStatus;
+    btnBack.textContent = t.back;
+    btnCancel.textContent = t.cancel;
+    btnNext.textContent = t.next;
+    btnInstall.textContent = t.install;
+    btnUninstall.textContent = t.uninstall;
+    document.getElementById("confirm-title").textContent = MODE === "uninstall" ? t.cancelUninstallTitle : t.cancelInstallTitle;
+    document.getElementById("confirm-body").textContent = MODE === "uninstall" ? t.cancelUninstallBody : t.cancelInstallBody;
+    document.getElementById("btn-confirm-continue").textContent = t.confirmContinue;
+    document.getElementById("btn-confirm-yes").textContent = t.confirmYesCancel;
+    scopeSummary.textContent = scope === "all" ? t.scopeSummaryAll : t.scopeSummaryCurrent;
+  }}
+
+  const langTrigger = document.getElementById("lang-trigger");
+  const langTriggerLabel = document.getElementById("lang-trigger-label");
+  const langMenu = document.getElementById("lang-menu");
+  const langDropdown = document.getElementById("lang-dropdown");
+
+  function closeLangMenu() {{
+    langMenu.classList.add("hidden");
+    langDropdown.classList.remove("is-open");
+    langTrigger.classList.remove("open");
+    langTrigger.setAttribute("aria-expanded", "false");
+  }}
+
+  function toggleLangMenu(event) {{
+    event.stopPropagation();
+    const isOpen = !langMenu.classList.contains("hidden");
+    if (isOpen) {{
+      closeLangMenu();
+    }} else {{
+      langMenu.classList.remove("hidden");
+      langDropdown.classList.add("is-open");
+      langTrigger.classList.add("open");
+      langTrigger.setAttribute("aria-expanded", "true");
+    }}
+  }}
+
+  function chooseLanguage(l) {{
+    selectLanguage(l);
+    closeLangMenu();
+  }}
+
+  document.addEventListener("click", (event) => {{
+    if (!langDropdown.contains(event.target)) {{
+      closeLangMenu();
+    }}
+  }});
+
+  const confirmOverlay = document.getElementById("confirm-overlay");
+
+  function requestCancel() {{
+    closeLangMenu();
+    confirmOverlay.classList.remove("hidden");
+  }}
+
+  function dismissCancel() {{
+    confirmOverlay.classList.add("hidden");
+  }}
+
+  document.addEventListener("keydown", (event) => {{
+    if (event.key === "Escape") {{
+      if (!confirmOverlay.classList.contains("hidden")) {{
+        dismissCancel();
+      }} else {{
+        closeLangMenu();
+      }}
+    }}
+  }});
+
+  function selectLanguage(l) {{
+    lang = l === "fr" ? "fr" : "en";
+    langTriggerLabel.textContent = lang === "fr" ? "Français" : "English";
+    document.getElementById("lang-opt-en").classList.toggle("active", lang === "en");
+    document.getElementById("lang-opt-fr").classList.toggle("active", lang === "fr");
+    applyTranslations();
+  }}
+
+  function selectScope(s) {{
+    scope = s;
+    document.getElementById("opt-current").classList.toggle("selected", scope === "current");
+    document.getElementById("opt-all").classList.toggle("selected", scope === "all");
+    if (!customDirEdited) {{
+      dirInput.value = defaultDirFor(scope);
+    }}
+    applyTranslations();
+  }}
+
+  function showInstallPage(page) {{
+    currentPage = page;
+    pageLang.classList.toggle("hidden", page !== 1);
+    pageScope.classList.toggle("hidden", page !== 2);
+    pageDir.classList.toggle("hidden", page !== 3);
+    pageOptions.classList.toggle("hidden", page !== 4);
+    pageUninstall.classList.add("hidden");
+    btnBack.classList.toggle("hidden", page === 1);
+    btnNext.classList.toggle("hidden", page === 4);
+    btnInstall.classList.toggle("hidden", page !== 4);
+    btnUninstall.classList.add("hidden");
+    if (page === 3 && !dirInput.value.trim()) {{
+      dirInput.value = defaultDirFor(scope);
+    }}
+    applyTranslations();
+  }}
+
+  function goNext() {{
+    if (currentPage < 4) {{
+      showInstallPage(currentPage + 1);
+    }}
+  }}
+
+  function goBack() {{
+    if (currentPage > 1) {{
+      showInstallPage(currentPage - 1);
+    }}
+  }}
+
+  function browseDir() {{
+    send({{ type: "browse", current_dir: dirInput.value }});
+  }}
+
+  window.__setPickedDir = function(path) {{
+    if (path) {{
+      dirInput.value = path;
+      customDirEdited = true;
+    }}
+  }};
+
+  function confirmInstall() {{
+    const dir = dirInput.value.trim() || defaultDirFor(scope);
+    const desktop_shortcut = document.getElementById("chk-desktop").checked;
+    const startmenu_shortcut = document.getElementById("chk-startmenu").checked;
+    const run_app = document.getElementById("chk-run").checked;
+    send({{
+      type: "confirm",
+      action: "install",
+      scope,
+      dir,
+      language: lang,
+      desktop_shortcut,
+      startmenu_shortcut,
+      run_app
+    }});
+  }}
+
+  function confirmUninstall() {{
+    send({{
+      type: "confirm",
+      action: "uninstall",
+      scope,
+      dir: uninstallDirInput.value,
+      language: lang,
+      desktop_shortcut: false,
+      startmenu_shortcut: false,
+      run_app: false
+    }});
+  }}
+
+  function cancelSetup() {{
+    send({{ type: "cancel" }});
+  }}
+
+  if (MODE === "uninstall") {{
+    applyTranslations();
+    uninstallDirInput.value = DEFAULT_USER_DIR || DEFAULT_ALL_DIR;
+    pageUninstall.classList.remove("hidden");
+    btnUninstall.classList.remove("hidden");
+  }} else {{
+    selectLanguage(lang);
+    selectScope(scope);
+    dirInput.value = defaultDirFor(scope);
+    showInstallPage(1);
+  }}
+</script>
+</body>
+</html>
+"##
+    )
+}
+
+fn main() {
+    let cfg = parse_args();
+    let title = if cfg.mode == "uninstall" {
+        "Uninstall Markdown Viewer"
+    } else {
+        "Markdown Viewer Setup"
+    };
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+
+    let win_w = 560.0;
+    let win_h = 350.0;
+
+    let mut builder = WindowBuilder::new()
+        .with_title(title)
+        .with_inner_size(LogicalSize::new(win_w, win_h))
+        .with_decorations(false)
+        .with_resizable(false)
+        .with_minimizable(false)
+        .with_maximizable(false)
+        .with_visible(false);
+
+    if let Some(monitor) = event_loop.primary_monitor() {
+        let size = monitor.size();
+        let scale = monitor.scale_factor();
+        let screen_w = size.width as f64 / scale;
+        let screen_h = size.height as f64 / scale;
+        let x = ((screen_w - win_w) / 2.0).max(0.0);
+        let y = ((screen_h - win_h) / 2.0).max(0.0);
+        builder = builder.with_position(LogicalPosition::new(x, y));
+    }
+
+    let window = match builder.build(&event_loop) {
+        Ok(w) => w,
+        Err(_) => process::exit(42),
+    };
+
+    apply_dark_titlebar(&window);
+
+    // Keep WebView2 user-data in %TEMP%\mv-installer-wv2 rather than the
+    // ACL-restricted NSIS temp dir so elevated WebView2 AppContainer/LPAC
+    // child processes never hit ACCESS_DENIED.
+    let wv2_data_dir = env::temp_dir().join("mv-installer-wv2");
+    let mut web_context = WebContext::new(Some(wv2_data_dir));
+    let html = build_html(&cfg);
+
+    let webview = match WebViewBuilder::new_with_web_context(&mut web_context)
+        .with_html(html)
+        .with_devtools(false)
+        .with_ipc_handler(move |req| {
+            let _ = proxy.send_event(UserEvent::Ipc(req.body().clone()));
+        })
+        .build(&window)
+    {
+        Ok(wv) => wv,
+        Err(_) => process::exit(42),
+    };
+
+    window.set_visible(true);
+
+    let response_file = cfg.response_file.clone();
+    let mut responded = false;
+
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                if !responded {
+                    write_response(&response_file, "cancel", "", "", "", false, false, false);
+                }
+                *control_flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(UserEvent::Ipc(raw)) => {
+                if let Ok(msg) = serde_json::from_str::<IpcMessage>(&raw) {
+                    match msg {
+                        IpcMessage::Drag => {
+                            let _ = window.drag_window();
+                        }
+                        IpcMessage::Browse { current_dir } => {
+                            let mut dialog = rfd::FileDialog::new();
+                            if !current_dir.is_empty() {
+                                let p = PathBuf::from(&current_dir);
+                                if p.exists() {
+                                    dialog = dialog.set_directory(p);
+                                } else if let Some(parent) = p.parent() {
+                                    if parent.exists() {
+                                        dialog = dialog.set_directory(parent);
+                                    }
+                                }
+                            }
+                            if let Some(folder) = dialog.pick_folder() {
+                                let mut s = folder.to_string_lossy().to_string();
+                                if !s.ends_with("Markdown Viewer") {
+                                    s = folder
+                                        .join("Markdown Viewer")
+                                        .to_string_lossy()
+                                        .to_string();
+                                }
+                                if let Ok(js_str) = serde_json::to_string(&s) {
+                                    let _ = webview.evaluate_script(&format!(
+                                        "window.__setPickedDir({});",
+                                        js_str
+                                    ));
+                                }
+                            }
+                        }
+                        IpcMessage::Confirm {
+                            action,
+                            scope,
+                            dir,
+                            language,
+                            desktop_shortcut,
+                            startmenu_shortcut,
+                            run_app,
+                        } => {
+                            responded = true;
+                            write_response(
+                                &response_file,
+                                &action,
+                                &scope,
+                                &dir,
+                                &language,
+                                desktop_shortcut,
+                                startmenu_shortcut,
+                                run_app,
+                            );
+                            *control_flow = ControlFlow::Exit;
+                        }
+                        IpcMessage::Cancel => {
+                            responded = true;
+                            write_response(&response_file, "cancel", "", "", "", false, false, false);
+                            *control_flow = ControlFlow::Exit;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    });
+}
