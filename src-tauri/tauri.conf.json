@@ -51,6 +51,7 @@
       "nsis": {
         "installMode": "both",
         "displayLanguageSelector": false,
+        "installerIcon": "icons/installer-icon.ico",
         "template": "windows/installer.nsi"
       },
       "wix": {

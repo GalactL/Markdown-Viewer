@@ -226,7 +226,7 @@ describe("resolveLanguage & translation dictionaries", () => {
       verifyShape(reference, TRANSLATIONS[lang], lang);
       const opts = TRANSLATIONS[lang].settings.languageOptions;
       expect(opts.en).toBe("English");
-      expect(opts.fr).toBe("Français");
+      expect(opts.fr).toBe("French");
       expect(opts.de).toBe("Deutsch");
       expect(opts.es).toBe("Español");
       expect(opts.pl).toBe("Polski");
@@ -464,7 +464,7 @@ describe("UI components FR/EN localization", () => {
     expect(optionLabels).toEqual([
       "System",
       "English",
-      "Français",
+      "French",
       "Deutsch",
       "Español",
       "Polski",

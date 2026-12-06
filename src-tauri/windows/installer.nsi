@@ -633,6 +633,18 @@ FunctionEnd
 !insertmacro DEFINE_TEMPDIR_FUNCS ""
 !insertmacro DEFINE_TEMPDIR_FUNCS "un."
 
+!macro TRIM_NEWLINE VAR
+  ${Do}
+    StrCpy $9 ${VAR} 1 -1
+    ${If} $9 == "$\r"
+    ${OrIf} $9 == "$\n"
+      StrCpy ${VAR} ${VAR} -1
+    ${Else}
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+!macroend
+
 !macro WRITE_GUI_PROGRESS PERCENT STAGE
   ${If} $UseModernGui = 1
   ${AndIf} $Webview2TempDir != ""
@@ -644,6 +656,64 @@ FunctionEnd
       FileClose $9
     ${EndIf}
     Pop $9
+  ${EndIf}
+!macroend
+
+!macro CHECK_AND_CLOSE_APP UNPREFIX PROGRESS_PCT
+  nsis_tauri_utils::FindProcess "$INSTDIR\${MAINBINARYNAME}.exe"
+  Pop $R0
+  ${If} $R0 = 0
+    ${If} $UseModernGui = 1
+      Delete "$Webview2TempDir\close-app.txt"
+      !insertmacro WRITE_GUI_PROGRESS ${PROGRESS_PCT} "confirm_close_app"
+      StrCpy $R1 "0"
+      ${Do}
+        ${If} ${FileExists} "$Webview2TempDir\close-app.txt"
+          ClearErrors
+          FileOpen $1 "$Webview2TempDir\close-app.txt" r
+          ${If} $1 != ""
+            FileRead $1 $R1
+            FileClose $1
+            !insertmacro TRIM_NEWLINE $R1
+          ${EndIf}
+          ${ExitDo}
+        ${EndIf}
+        ${If} $GuiProcessHandle != ""
+        ${AndIf} $GuiProcessHandle != 0
+          System::Call '$SYSDIR\kernel32.dll::WaitForSingleObject(p $GuiProcessHandle, i 50) i .r0'
+          ${If} $0 = 0
+          ${OrIf} $0 = -1
+            ${If} ${FileExists} "$Webview2TempDir\close-app.txt"
+              ClearErrors
+              FileOpen $1 "$Webview2TempDir\close-app.txt" r
+              ${If} $1 != ""
+                FileRead $1 $R1
+                FileClose $1
+                !insertmacro TRIM_NEWLINE $R1
+              ${EndIf}
+            ${EndIf}
+            ${ExitDo}
+          ${EndIf}
+        ${Else}
+          Sleep 50
+        ${EndIf}
+      ${Loop}
+      ${If} $R1 == "1"
+        !insertmacro WRITE_GUI_PROGRESS ${PROGRESS_PCT} "closingApp"
+        nsis_tauri_utils::KillProcess "$INSTDIR\${MAINBINARYNAME}.exe"
+        Pop $R0
+        Sleep 300
+      ${Else}
+        !insertmacro WRITE_GUI_PROGRESS 100 "done"
+        Call ${UNPREFIX}WaitAndCloseGuiProcess
+        Call ${UNPREFIX}CleanupWebview2TempDir
+        Quit
+      ${EndIf}
+    ${Else}
+      nsis_tauri_utils::KillProcess "$INSTDIR\${MAINBINARYNAME}.exe"
+      Pop $R0
+      Sleep 300
+    ${EndIf}
   ${EndIf}
 !macroend
 
@@ -828,7 +898,7 @@ Section Install
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  !insertmacro CHECK_AND_CLOSE_APP "" 15
 
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
@@ -1057,7 +1127,7 @@ Section Uninstall
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  !insertmacro CHECK_AND_CLOSE_APP "un." 20
 
   !insertmacro WRITE_GUI_PROGRESS 55 "removingFiles"
 
@@ -1232,18 +1302,6 @@ Function un.SkipIfPassive
   ${IfThen} $UseModernGui = 1 ${|} Abort ${|}
 FunctionEnd
 
-!macro TRIM_NEWLINE VAR
-  ${Do}
-    StrCpy $9 ${VAR} 1 -1
-    ${If} $9 == "$\r"
-    ${OrIf} $9 == "$\n"
-      StrCpy ${VAR} ${VAR} -1
-    ${Else}
-      ${ExitDo}
-    ${EndIf}
-  ${Loop}
-!macroend
-
 !macro PARSE_GUI_RESPONSE
   StrCpy $GuiAction ""
   StrCpy $GuiScope ""
@@ -1301,6 +1359,14 @@ FunctionEnd
 !macroend
 
 ; Dark theme styling helpers (installer & uninstaller)
+!macro RESTORE_HWNDPARENT_TASKBAR
+  System::Call '$SYSDIR\user32.dll::GetWindowLongW(p $HWNDPARENT, i -20) i .r0'
+  IntOp $0 $0 & 0xFFFFFF7F
+  IntOp $0 $0 | 0x00040000
+  System::Call '$SYSDIR\user32.dll::SetWindowLongW(p $HWNDPARENT, i -20, i r0)'
+  System::Call '$SYSDIR\user32.dll::SetWindowPos(p $HWNDPARENT, p 0, i 100, i 100, i 0, i 0, i 0x0015)'
+!macroend
+
 !macro DEFINE_DARK_STYLE_FUNCS UNPREFIX
 Function ${UNPREFIX}StyleGUIInit
   ${If} ${Silent}
@@ -1311,6 +1377,11 @@ Function ${UNPREFIX}StyleGUIInit
   ${If} $PassiveMode <> 1
   ${AndIf} $UpdateMode <> 1
     ShowWindow $HWNDPARENT 0
+    System::Call '$SYSDIR\user32.dll::GetWindowLongW(p $HWNDPARENT, i -20) i .r0'
+    IntOp $0 $0 | 0x00000080
+    IntOp $0 $0 & 0xFFFBFFFF
+    System::Call '$SYSDIR\user32.dll::SetWindowLongW(p $HWNDPARENT, i -20, i r0)'
+    System::Call '$SYSDIR\user32.dll::SetWindowPos(p $HWNDPARENT, p 0, i -32000, i -32000, i 0, i 0, i 0x0015)'
     Call ${UNPREFIX}CreateRestrictedWebview2TempDir
     Pop $0
     ${If} $0 = 1
@@ -1391,6 +1462,7 @@ Function ${UNPREFIX}StyleGUIInit
       ${OrIf} $GuiProcessHandle == 0
         StrCpy $GuiProcessHandle ""
         Call ${UNPREFIX}CleanupWebview2TempDir
+        !insertmacro RESTORE_HWNDPARENT_TASKBAR
         ShowWindow $HWNDPARENT 5
       ${Else}
         ${Do}
@@ -1406,6 +1478,7 @@ Function ${UNPREFIX}StyleGUIInit
             System::Call '$SYSDIR\kernel32.dll::CloseHandle(p $GuiProcessHandle)'
             StrCpy $GuiProcessHandle ""
             Call ${UNPREFIX}CleanupWebview2TempDir
+            !insertmacro RESTORE_HWNDPARENT_TASKBAR
             ShowWindow $HWNDPARENT 5
             Return
           ${EndIf}
@@ -1414,11 +1487,15 @@ Function ${UNPREFIX}StyleGUIInit
         ${If} $GuiAction == "fallback"
           Call ${UNPREFIX}WaitAndCloseGuiProcess
           Call ${UNPREFIX}CleanupWebview2TempDir
+          !insertmacro RESTORE_HWNDPARENT_TASKBAR
           ShowWindow $HWNDPARENT 5
         ${Else}
           !if "${UNPREFIX}" == "un."
             ${If} $GuiAction == "uninstall"
               StrCpy $UseModernGui 1
+              System::Call '$SYSDIR\user32.dll::SetWindowPos(p $HWNDPARENT, p 0, i -32000, i -32000, i 0, i 0, i 0x0015)'
+              ShowWindow $HWNDPARENT 0
+              HideWindow
             ${Else}
               Call ${UNPREFIX}WaitAndCloseGuiProcess
               Call ${UNPREFIX}CleanupWebview2TempDir
@@ -1427,6 +1504,9 @@ Function ${UNPREFIX}StyleGUIInit
           !else
             ${If} $GuiAction == "install"
               StrCpy $UseModernGui 1
+              System::Call '$SYSDIR\user32.dll::SetWindowPos(p $HWNDPARENT, p 0, i -32000, i -32000, i 0, i 0, i 0x0015)'
+              ShowWindow $HWNDPARENT 0
+              HideWindow
               !if "${INSTALLMODE}" == "both"
                 ${If} $GuiScope == "all"
                   StrCpy $MultiUser.InstallMode "AllUsers"
@@ -1462,6 +1542,7 @@ Function ${UNPREFIX}StyleGUIInit
         ${EndIf}
       ${EndIf}
     ${Else}
+      !insertmacro RESTORE_HWNDPARENT_TASKBAR
       ShowWindow $HWNDPARENT 5
     ${EndIf}
   ${EndIf}
@@ -1526,6 +1607,7 @@ FunctionEnd
 
 Function ${UNPREFIX}StyleInstFilesDark
   ${If} $UseModernGui = 1
+    System::Call '$SYSDIR\user32.dll::SetWindowPos(p $HWNDPARENT, p 0, i -32000, i -32000, i 0, i 0, i 0x0015)'
     ShowWindow $HWNDPARENT 0
     HideWindow
     SetAutoClose true

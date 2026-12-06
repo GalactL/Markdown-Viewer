@@ -16,7 +16,8 @@ use wry::{WebContext, WebViewBuilder};
 #[cfg(target_os = "windows")]
 use tao::platform::windows::WindowExtWindows;
 
-const ICON_PNG: &[u8] = include_bytes!("../../icons/128x128.png");
+const INSTALLER_ICON_PNG: &[u8] = include_bytes!("../../icons/installer-128x128.png");
+const UNINSTALLER_ICON_PNG: &[u8] = include_bytes!("../../icons/uninstaller-128x128.png");
 
 #[derive(Clone, Debug)]
 struct CliArgs {
@@ -239,6 +240,8 @@ enum IpcMessage {
     },
     #[serde(rename = "cancel")]
     Cancel,
+    #[serde(rename = "close_app_response")]
+    CloseAppResponse { close: bool },
 }
 
 #[derive(Debug)]
@@ -281,8 +284,29 @@ fn write_response(
     }
 }
 
+fn write_close_app_response(progress_file: &Option<PathBuf>, close: bool) {
+    if let Some(dir) = progress_file.as_ref().and_then(|p| p.parent()) {
+        let target = dir.join("close-app.txt");
+        let tmp = dir.join("close-app.tmp");
+        let content = if close { "1" } else { "0" };
+        if fs::write(&tmp, content).is_ok() {
+            if fs::rename(&tmp, &target).is_err() {
+                let _ = fs::write(&target, content);
+                let _ = fs::remove_file(&tmp);
+            }
+        } else {
+            let _ = fs::write(&target, content);
+        }
+    }
+}
+
 fn build_html(cfg: &CliArgs) -> String {
-    let icon_b64 = encode_base64(ICON_PNG);
+    let icon_bytes = if cfg.mode == "uninstall" {
+        UNINSTALLER_ICON_PNG
+    } else {
+        INSTALLER_ICON_PNG
+    };
+    let icon_b64 = encode_base64(icon_bytes);
     let mode_json = serde_json::to_string(&cfg.mode).unwrap_or_else(|_| "\"install\"".into());
     let version_json = serde_json::to_string(&cfg.version).unwrap_or_else(|_| "\"0.5.1\"".into());
     let user_dir_json =
@@ -305,6 +329,38 @@ fn build_html(cfg: &CliArgs) -> String {
     box-sizing: border-box;
     user-select: none;
     -webkit-user-select: none;
+  }}
+  @supports not (selector(::-webkit-scrollbar)) {{
+    * {{
+      scrollbar-width: thin;
+      scrollbar-color: #21262D transparent;
+    }}
+  }}
+  ::-webkit-scrollbar {{
+    width: 6px;
+    height: 6px;
+  }}
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {{
+    background: transparent;
+  }}
+  ::-webkit-scrollbar-button,
+  ::-webkit-scrollbar-button:single-button,
+  ::-webkit-scrollbar-button:start:decrement,
+  ::-webkit-scrollbar-button:end:increment {{
+    display: none;
+    width: 0;
+    height: 0;
+  }}
+  ::-webkit-scrollbar-thumb {{
+    background: #21262D;
+    border-radius: 9999px;
+  }}
+  ::-webkit-scrollbar-thumb:hover {{
+    background: #30363D;
+  }}
+  ::-webkit-scrollbar-thumb:active {{
+    background: #3B434B;
   }}
   html, body {{
     margin: 0;
@@ -373,6 +429,8 @@ fn build_html(cfg: &CliArgs) -> String {
   }}
   .content {{
     flex: 1;
+    min-height: 0;
+    overflow-y: auto;
     padding: 18px 22px 6px;
     display: flex;
     flex-direction: column;
@@ -424,11 +482,8 @@ fn build_html(cfg: &CliArgs) -> String {
     transform: rotate(180deg);
   }}
   .dropdown-menu {{
-    position: absolute;
-    top: 100%;
-    left: 0;
-    width: 100%;
-    max-height: 210px;
+    position: fixed;
+    max-height: 155px;
     overflow-y: auto;
     background: #161B22;
     border: 1px solid #2F81F7;
@@ -771,7 +826,7 @@ fn build_html(cfg: &CliArgs) -> String {
             <span class="dropdown-check">&#x2713;</span>
           </button>
           <button id="lang-opt-fr" type="button" class="dropdown-option" role="option" onclick="chooseLanguage('fr')">
-            <span>Fran&#x00e7;ais</span>
+            <span>French</span>
             <span class="dropdown-check">&#x2713;</span>
           </button>
           <button id="lang-opt-de" type="button" class="dropdown-option" role="option" onclick="chooseLanguage('de')">
@@ -895,6 +950,18 @@ fn build_html(cfg: &CliArgs) -> String {
     </div>
   </div>
 
+  <!-- Close Running App Confirmation Overlay -->
+  <div id="close-app-overlay" class="confirm-backdrop hidden">
+    <div class="confirm-card" role="dialog" aria-modal="true" aria-labelledby="close-app-title">
+      <h2 id="close-app-title" class="confirm-title">Markdown Viewer is running</h2>
+      <p id="close-app-body" class="confirm-body">Markdown Viewer must be closed to continue. Close it automatically?</p>
+      <div class="confirm-actions">
+        <button id="btn-close-app-cancel" class="btn-secondary" type="button" onclick="respondCloseApp(false)">Cancel</button>
+        <button id="btn-close-app-confirm" class="btn-primary" type="button" onclick="respondCloseApp(true)">Close &amp; Continue</button>
+      </div>
+    </div>
+  </div>
+
 <script>
   const MODE = {mode_json};
   const VERSION = {version_json};
@@ -902,7 +969,7 @@ fn build_html(cfg: &CliArgs) -> String {
   const DEFAULT_ALL_DIR = {all_dir_json};
   const LANG_LABELS = {{
     en: "English",
-    fr: "Français",
+    fr: "French",
     de: "Deutsch",
     es: "Español",
     pl: "Polski",
@@ -949,6 +1016,10 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallBody: "Are you sure you want to cancel?",
       confirmContinue: "Continue",
       confirmYesCancel: "Yes, quit",
+      closeAppTitle: "Markdown Viewer is running",
+      closeAppBody: "Markdown Viewer must be closed to continue. Close it automatically?",
+      closeAppConfirm: "Close & Continue",
+      closeAppCancel: "Cancel",
       progressStages: {{
         preparing: "Preparing installation...",
         extracting: "Extracting files...",
@@ -991,6 +1062,10 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallBody: "Êtes-vous sûr de vouloir annuler ?",
       confirmContinue: "Continuer",
       confirmYesCancel: "Oui, quitter",
+      closeAppTitle: "Markdown Viewer est en cours d'exécution",
+      closeAppBody: "Markdown Viewer doit être fermé pour continuer. Le fermer automatiquement ?",
+      closeAppConfirm: "Fermer et continuer",
+      closeAppCancel: "Annuler",
       progressStages: {{
         preparing: "Préparation de l'installation...",
         extracting: "Extraction des fichiers...",
@@ -1033,6 +1108,10 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallBody: "Möchten Sie wirklich abbrechen?",
       confirmContinue: "Fortfahren",
       confirmYesCancel: "Ja, beenden",
+      closeAppTitle: "Markdown Viewer wird ausgeführt",
+      closeAppBody: "Markdown Viewer muss geschlossen werden, um fortzufahren. Automatisch schließen?",
+      closeAppConfirm: "Schließen & Fortfahren",
+      closeAppCancel: "Abbrechen",
       progressStages: {{
         preparing: "Installation wird vorbereitet...",
         extracting: "Dateien werden entpackt...",
@@ -1075,6 +1154,10 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallBody: "¿Seguro que desea cancelar?",
       confirmContinue: "Continuar",
       confirmYesCancel: "Sí, salir",
+      closeAppTitle: "Markdown Viewer está en ejecución",
+      closeAppBody: "Markdown Viewer debe cerrarse para continuar. ¿Cerrarlo automáticamente?",
+      closeAppConfirm: "Cerrar y continuar",
+      closeAppCancel: "Cancelar",
       progressStages: {{
         preparing: "Preparando la instalación...",
         extracting: "Extrayendo archivos...",
@@ -1117,6 +1200,10 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallBody: "Czy na pewno chcesz anulować?",
       confirmContinue: "Kontynuuj",
       confirmYesCancel: "Tak, zakończ",
+      closeAppTitle: "Markdown Viewer jest uruchomiony",
+      closeAppBody: "Markdown Viewer musi zostać zamknięty, aby kontynuować. Zamknąć go automatycznie?",
+      closeAppConfirm: "Zamknij i kontynuuj",
+      closeAppCancel: "Anuluj",
       progressStages: {{
         preparing: "Przygotowywanie instalacji...",
         extracting: "Wypakowywanie plików...",
@@ -1159,6 +1246,10 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallBody: "Vuoi davvero annullare?",
       confirmContinue: "Continua",
       confirmYesCancel: "Sì, esci",
+      closeAppTitle: "Markdown Viewer è in esecuzione",
+      closeAppBody: "Markdown Viewer deve essere chiuso per continuare. Chiuderlo automaticamente?",
+      closeAppConfirm: "Chiudi e continua",
+      closeAppCancel: "Annulla",
       progressStages: {{
         preparing: "Preparazione dell'installazione...",
         extracting: "Estrazione dei file...",
@@ -1201,6 +1292,10 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallBody: "Tem a certeza de que pretende cancelar?",
       confirmContinue: "Continuar",
       confirmYesCancel: "Sim, sair",
+      closeAppTitle: "O Markdown Viewer está em execução",
+      closeAppBody: "O Markdown Viewer tem de ser fechado para continuar. Fechar automaticamente?",
+      closeAppConfirm: "Fechar e continuar",
+      closeAppCancel: "Cancelar",
       progressStages: {{
         preparing: "A preparar a instalação...",
         extracting: "A extrair ficheiros...",
@@ -1243,6 +1338,10 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallBody: "Weet u zeker dat u wilt annuleren?",
       confirmContinue: "Doorgaan",
       confirmYesCancel: "Ja, afsluiten",
+      closeAppTitle: "Markdown Viewer wordt uitgevoerd",
+      closeAppBody: "Markdown Viewer moet worden gesloten om door te gaan. Automatisch sluiten?",
+      closeAppConfirm: "Sluiten en doorgaan",
+      closeAppCancel: "Annuleren",
       progressStages: {{
         preparing: "Installatie voorbereiden...",
         extracting: "Bestanden uitpakken...",
@@ -1313,6 +1412,10 @@ fn build_html(cfg: &CliArgs) -> String {
     document.getElementById("confirm-body").textContent = MODE === "uninstall" ? t.cancelUninstallBody : t.cancelInstallBody;
     document.getElementById("btn-confirm-continue").textContent = t.confirmContinue;
     document.getElementById("btn-confirm-yes").textContent = t.confirmYesCancel;
+    document.getElementById("close-app-title").textContent = t.closeAppTitle;
+    document.getElementById("close-app-body").textContent = t.closeAppBody;
+    document.getElementById("btn-close-app-confirm").textContent = t.closeAppConfirm;
+    document.getElementById("btn-close-app-cancel").textContent = t.closeAppCancel;
     scopeSummary.textContent = scope === "all" ? t.scopeSummaryAll : t.scopeSummaryCurrent;
   }}
 
@@ -1328,18 +1431,33 @@ fn build_html(cfg: &CliArgs) -> String {
     langTrigger.setAttribute("aria-expanded", "false");
   }}
 
+  function updateLangMenuMaxHeight() {{
+    const rect = langTrigger.getBoundingClientRect();
+    langMenu.style.left = rect.left + "px";
+    langMenu.style.top = rect.bottom + "px";
+    langMenu.style.width = rect.width + "px";
+    langMenu.style.maxHeight = Math.max(110, window.innerHeight - rect.bottom - 12) + "px";
+  }}
+
   function toggleLangMenu(event) {{
     event.stopPropagation();
     const isOpen = !langMenu.classList.contains("hidden");
     if (isOpen) {{
       closeLangMenu();
     }} else {{
+      updateLangMenuMaxHeight();
       langMenu.classList.remove("hidden");
       langDropdown.classList.add("is-open");
       langTrigger.classList.add("open");
       langTrigger.setAttribute("aria-expanded", "true");
     }}
   }}
+
+  window.addEventListener("resize", () => {{
+    if (!langMenu.classList.contains("hidden")) {{
+      updateLangMenuMaxHeight();
+    }}
+  }});
 
   function chooseLanguage(l) {{
     selectLanguage(l);
@@ -1353,6 +1471,12 @@ fn build_html(cfg: &CliArgs) -> String {
   }});
 
   const confirmOverlay = document.getElementById("confirm-overlay");
+  const closeAppOverlay = document.getElementById("close-app-overlay");
+
+  function respondCloseApp(close) {{
+    closeAppOverlay.classList.add("hidden");
+    send({{ type: "close_app_response", close }});
+  }}
 
   function requestCancel() {{
     closeLangMenu();
@@ -1458,7 +1582,13 @@ fn build_html(cfg: &CliArgs) -> String {
     progressFill.style.width = `${{clamped}}%`;
     progressPct.textContent = `${{clamped}}%`;
     const stages = I18N[lang].progressStages;
-    progressLabel.textContent = (stages && stages[stageKey]) ? stages[stageKey] : stageKey;
+    if (stageKey === "confirm_close_app") {{
+      progressLabel.textContent = stages.closingApp;
+      closeAppOverlay.classList.remove("hidden");
+    }} else {{
+      closeAppOverlay.classList.add("hidden");
+      progressLabel.textContent = (stages && stages[stageKey]) ? stages[stageKey] : stageKey;
+    }}
   }};
 
   function confirmInstall() {{
@@ -1512,6 +1642,32 @@ fn build_html(cfg: &CliArgs) -> String {
     )
 }
 
+fn load_window_icon(bytes: &[u8]) -> Option<tao::window::Icon> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let bytes = &buf[..info.buffer_size()];
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => bytes.to_vec(),
+        png::ColorType::Rgb => bytes
+            .chunks_exact(3)
+            .flat_map(|c| [c[0], c[1], c[2], 255])
+            .collect(),
+        png::ColorType::GrayscaleAlpha => bytes
+            .chunks_exact(2)
+            .flat_map(|c| [c[0], c[0], c[0], c[1]])
+            .collect(),
+        png::ColorType::Grayscale => bytes
+            .iter()
+            .flat_map(|&g| [g, g, g, 255])
+            .collect(),
+        _ => return None,
+    };
+    tao::window::Icon::from_rgba(rgba, info.width, info.height).ok()
+}
+
 fn main() {
     let cfg = parse_args();
     let title = if cfg.mode == "uninstall" {
@@ -1527,11 +1683,19 @@ fn main() {
     let win_w = 560.0;
     let win_h = 350.0;
 
+    let window_icon = load_window_icon(if cfg.mode == "uninstall" {
+        UNINSTALLER_ICON_PNG
+    } else {
+        INSTALLER_ICON_PNG
+    });
+
     let mut builder = WindowBuilder::new()
         .with_title(title)
+        .with_window_icon(window_icon)
         .with_inner_size(LogicalSize::new(win_w, win_h))
+        .with_min_inner_size(LogicalSize::new(420.0, 320.0))
         .with_decorations(false)
-        .with_resizable(false)
+        .with_resizable(true)
         .with_minimizable(false)
         .with_maximizable(false)
         .with_visible(false);
@@ -1711,6 +1875,12 @@ fn main() {
                             if !in_progress {
                                 responded = true;
                                 write_response(&response_file, "cancel", "", "", "", false, false, false);
+                                *control_flow = ControlFlow::Exit;
+                            }
+                        }
+                        IpcMessage::CloseAppResponse { close } => {
+                            write_close_app_response(&progress_file, close);
+                            if !close {
                                 *control_flow = ControlFlow::Exit;
                             }
                         }

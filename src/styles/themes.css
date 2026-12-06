@@ -31,9 +31,9 @@
   --copy-btn-hover-bg: #eaeef2;
 
   /* Scrollbar */
-  --scrollbar-thumb: rgba(31, 35, 40, 0.22);
-  --scrollbar-thumb-hover: rgba(31, 35, 40, 0.38);
-  --scrollbar-thumb-active: rgba(31, 35, 40, 0.52);
+  --scrollbar-thumb: #D8DEE4;
+  --scrollbar-thumb-hover: #C8D0D8;
+  --scrollbar-thumb-active: #B1BAC4;
 
   /* GitHub callout / alert colors */
   --alert-note: #0969da;
@@ -89,9 +89,9 @@
   --copy-btn-hover-bg: #30363d;
 
   /* Scrollbar */
-  --scrollbar-thumb: rgba(230, 237, 243, 0.2);
-  --scrollbar-thumb-hover: rgba(230, 237, 243, 0.36);
-  --scrollbar-thumb-active: rgba(230, 237, 243, 0.5);
+  --scrollbar-thumb: #21262D;
+  --scrollbar-thumb-hover: #30363D;
+  --scrollbar-thumb-active: #3B434B;
 
   /* GitHub callout / alert colors */
   --alert-note: #58a6ff;
