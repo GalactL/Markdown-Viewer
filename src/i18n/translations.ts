@@ -357,7 +357,7 @@ export const en: Translations = {
     languageOptions: {
       system: "System",
       en: "English",
-      fr: "Français",
+      fr: "French",
       de: "Deutsch",
       es: "Español",
       pl: "Polski",
@@ -623,7 +623,7 @@ export const fr: Translations = {
     languageOptions: {
       system: "Système",
       en: "English",
-      fr: "Français",
+      fr: "French",
       de: "Deutsch",
       es: "Español",
       pl: "Polski",
@@ -914,7 +914,7 @@ export const de: Translations = {
     languageOptions: {
       system: "System",
       en: "English",
-      fr: "Français",
+      fr: "French",
       de: "Deutsch",
       es: "Español",
       pl: "Polski",
@@ -1186,7 +1186,7 @@ export const es: Translations = {
     languageOptions: {
       system: "Sistema",
       en: "English",
-      fr: "Français",
+      fr: "French",
       de: "Deutsch",
       es: "Español",
       pl: "Polski",
@@ -1457,7 +1457,7 @@ export const pl: Translations = {
     languageOptions: {
       system: "Systemowy",
       en: "English",
-      fr: "Français",
+      fr: "French",
       de: "Deutsch",
       es: "Español",
       pl: "Polski",
@@ -1733,7 +1733,7 @@ export const it: Translations = {
     languageOptions: {
       system: "Sistema",
       en: "English",
-      fr: "Français",
+      fr: "French",
       de: "Deutsch",
       es: "Español",
       pl: "Polski",
@@ -2008,7 +2008,7 @@ export const pt: Translations = {
     languageOptions: {
       system: "Sistema",
       en: "English",
-      fr: "Français",
+      fr: "French",
       de: "Deutsch",
       es: "Español",
       pl: "Polski",
@@ -2283,7 +2283,7 @@ export const nl: Translations = {
     languageOptions: {
       system: "Systeem",
       en: "English",
-      fr: "Français",
+      fr: "French",
       de: "Deutsch",
       es: "Español",
       pl: "Polski",

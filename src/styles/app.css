@@ -48,8 +48,8 @@ textarea:focus-visible,
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -60,7 +60,10 @@ textarea:focus-visible,
   background: transparent;
 }
 
-::-webkit-scrollbar-button {
+::-webkit-scrollbar-button,
+::-webkit-scrollbar-button:single-button,
+::-webkit-scrollbar-button:start:decrement,
+::-webkit-scrollbar-button:end:increment {
   display: none;
   width: 0;
   height: 0;
@@ -69,7 +72,7 @@ textarea:focus-visible,
 ::-webkit-scrollbar-thumb {
   background-color: var(--scrollbar-thumb);
   border-radius: 9999px;
-  border: 2px solid transparent;
+  border: 1px solid transparent;
   background-clip: padding-box;
 }
 
@@ -82,11 +85,11 @@ textarea:focus-visible,
 }
 
 .tab-bar::-webkit-scrollbar {
-  height: 6px;
+  height: 4px;
 }
 
 .tab-bar::-webkit-scrollbar-thumb {
-  border: 1px solid transparent;
+  border: none;
 }
 
 @keyframes ui-fade-in {
