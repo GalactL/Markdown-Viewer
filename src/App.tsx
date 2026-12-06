@@ -76,6 +76,19 @@ import {
   type ResolvedLanguage,
 } from "./i18n/translations.ts";
 
+const NARROW_VIEWPORT_MEDIA_QUERY = "(max-width: 768px)";
+const NARROW_VIEWPORT_MAX_WIDTH = 768;
+
+function isNarrowViewport(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  if (typeof window.matchMedia === "function") {
+    return window.matchMedia(NARROW_VIEWPORT_MEDIA_QUERY).matches;
+  }
+  return window.innerWidth <= NARROW_VIEWPORT_MAX_WIDTH;
+}
+
 export interface ContextMenuActions {
   isTauri: boolean;
   revealInFolder: (path: string) => void;
@@ -462,7 +475,9 @@ export function App({
     nonce: number;
   } | null>(null);
 
-  const [isOutlineOpen, setIsOutlineOpen] = useState<boolean>(true);
+  const [isOutlineOpen, setIsOutlineOpen] = useState<boolean>(
+    () => !isNarrowViewport(),
+  );
   const [outlineWidth, setOutlineWidth] = useState<number>(loadOutlineWidth);
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -509,6 +524,58 @@ export function App({
       delete next[tabId];
       return next;
     });
+  }, []);
+
+  // Auto-collapse Outline when entering a narrow viewport (<= 768px)
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+
+    let wasNarrow = isNarrowViewport();
+    if (wasNarrow) {
+      setIsOutlineOpen(false);
+    }
+
+    const syncNarrowState = (isNarrow: boolean) => {
+      if (isNarrow && !wasNarrow) {
+        setIsOutlineOpen(false);
+      }
+      wasNarrow = isNarrow;
+    };
+
+    const mediaQuery =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia(NARROW_VIEWPORT_MEDIA_QUERY)
+        : null;
+
+    const handleMediaChange = (event: MediaQueryListEvent) => {
+      syncNarrowState(event.matches);
+    };
+
+    const handleResize = () => {
+      syncNarrowState(isNarrowViewport());
+    };
+
+    if (mediaQuery) {
+      if (typeof mediaQuery.addEventListener === "function") {
+        mediaQuery.addEventListener("change", handleMediaChange);
+      } else if (typeof mediaQuery.addListener === "function") {
+        mediaQuery.addListener(handleMediaChange);
+      }
+    }
+    window.addEventListener("resize", handleResize);
+
+    return () => {
+      if (mediaQuery) {
+        if (typeof mediaQuery.removeEventListener === "function") {
+          mediaQuery.removeEventListener("change", handleMediaChange);
+        } else if (typeof mediaQuery.removeListener === "function") {
+          mediaQuery.removeListener(handleMediaChange);
+        }
+      }
+      window.removeEventListener("resize", handleResize);
+    };
   }, []);
 
   // Sync system color-scheme preference

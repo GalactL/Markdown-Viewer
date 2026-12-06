@@ -250,8 +250,8 @@ describe("UI components FR/EN localization", () => {
     expect(container.textContent).toContain("Ouvrir");
     expect(container.textContent).toContain("Enregistrer");
     expect(container.textContent).toContain("Lecture");
-    expect(container.textContent).toContain("Riche");
-    expect(container.textContent).toContain("Divisé");
+    expect(container.textContent).toContain("Éditeur");
+    expect(container.textContent).toContain("Split");
     expect(container.textContent).toContain("Aucun titre dans ce document");
     expect(container.textContent).toContain("Recharger depuis le disque");
     expect(container.textContent).toContain("Conserver mes modifications");
@@ -274,7 +274,7 @@ describe("UI components FR/EN localization", () => {
       "fr",
     );
     expect(tabMenu.map((item) => item.label)).toEqual([
-      "Ouvrir le dossier contenant",
+      "Ouvrir le dossier",
       "Copier le chemin",
       "Fermer",
       "Fermer tous les onglets",
@@ -290,7 +290,7 @@ describe("UI components FR/EN localization", () => {
       "fr",
     );
     expect(recentMenu.map((item) => item.label)).toEqual([
-      "Ouvrir le dossier contenant",
+      "Ouvrir le dossier",
       "Copier le chemin",
     ]);
   });

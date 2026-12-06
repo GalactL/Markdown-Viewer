@@ -16,6 +16,24 @@ export interface TabBarProps {
 const TAB_SCROLL_STEP_PX = 200;
 const DRAG_ARROW_HOVER_DELAY_MS = 500;
 const DRAG_ARROW_REPEAT_INTERVAL_MS = 250;
+const TAB_DRAG_THRESHOLD_PX = 5;
+
+function isPointInsideElement(
+  el: HTMLElement | null,
+  clientX: number,
+  clientY: number,
+): boolean {
+  if (!el) return false;
+  const rect = el.getBoundingClientRect();
+  return (
+    rect.width > 0 &&
+    rect.height > 0 &&
+    clientX >= rect.left &&
+    clientX <= rect.right &&
+    clientY >= rect.top &&
+    clientY <= rect.bottom
+  );
+}
 
 export function TabBar({
   tabs,
@@ -27,7 +45,12 @@ export function TabBar({
   onTabContextMenu,
 }: TabBarProps) {
   const listRef = useRef<HTMLDivElement | null>(null);
+  const leftScrollBtnRef = useRef<HTMLButtonElement | null>(null);
+  const rightScrollBtnRef = useRef<HTMLButtonElement | null>(null);
   const dragSourceIdRef = useRef<string | null>(null);
+  const suppressClickRef = useRef(false);
+  const suppressClickTimeoutRef = useRef<number | null>(null);
+  const activePointerCleanupRef = useRef<(() => void) | null>(null);
   const hoverScrollTimeoutRef = useRef<number | null>(null);
   const hoverScrollIntervalRef = useRef<number | null>(null);
   const hoverScrollDirectionRef = useRef<"left" | "right" | null>(null);
@@ -83,8 +106,25 @@ export function TabBar({
     [clearHoverScrollTimers, draggingTabId, scrollByOffset],
   );
 
+  const findTabIdAtClientX = useCallback((clientX: number): string | null => {
+    const listEl = listRef.current;
+    if (!listEl) return null;
+    const tabElements = listEl.querySelectorAll<HTMLElement>("[data-tab-id]");
+    for (const tabEl of tabElements) {
+      const rect = tabEl.getBoundingClientRect();
+      if (rect.width > 0 && clientX >= rect.left && clientX <= rect.right) {
+        return tabEl.dataset.tabId ?? null;
+      }
+    }
+    return null;
+  }, []);
+
   useEffect(() => {
     return () => {
+      activePointerCleanupRef.current?.();
+      if (suppressClickTimeoutRef.current !== null) {
+        window.clearTimeout(suppressClickTimeoutRef.current);
+      }
       clearHoverScrollTimers();
     };
   }, [clearHoverScrollTimers]);
@@ -151,30 +191,12 @@ export function TabBar({
     <div className="tab-bar">
       {canScrollLeft && (
         <button
+          ref={leftScrollBtnRef}
           type="button"
           className="tab-scroll-btn tab-scroll-btn-left"
           aria-label={t.scrollLeft}
           title={t.scrollLeft}
           onClick={() => scrollByOffset(-TAB_SCROLL_STEP_PX)}
-          onDragEnter={(event) => {
-            if (dragSourceIdRef.current !== null || draggingTabId !== null) {
-              event.preventDefault();
-              startArrowDragHover("left");
-            }
-          }}
-          onDragOver={(event) => {
-            if (dragSourceIdRef.current !== null || draggingTabId !== null) {
-              event.preventDefault();
-              startArrowDragHover("left");
-            }
-          }}
-          onDragLeave={clearHoverScrollTimers}
-          onDrop={(event) => {
-            if (dragSourceIdRef.current !== null || draggingTabId !== null) {
-              event.preventDefault();
-              clearDragState();
-            }
-          }}
         >
           <ChevronLeft size={14} aria-hidden="true" />
         </button>
@@ -199,47 +221,126 @@ export function TabBar({
               role="tab"
               tabIndex={isActive ? 0 : -1}
               aria-selected={isActive}
-              draggable={Boolean(onReorderTab) && tabs.length > 1}
               className={`tab-item${isActive ? " is-active" : ""}${isDragging ? " is-dragging" : ""}${isDropTarget ? " is-drop-target" : ""}`}
               title={tab.path ?? tab.name}
-              onClick={() => onSelectTab(tab.id)}
-              onDragStart={(event) => {
-                dragSourceIdRef.current = tab.id;
-                setDraggingTabId(tab.id);
-                if (event.dataTransfer) {
-                  event.dataTransfer.effectAllowed = "move";
-                  event.dataTransfer.setData("text/plain", tab.id);
+              onClick={() => {
+                if (suppressClickRef.current) {
+                  suppressClickRef.current = false;
+                  return;
                 }
+                onSelectTab(tab.id);
               }}
-              onDragOver={(event) => {
-                const sourceId = dragSourceIdRef.current ?? draggingTabId;
-                if (!sourceId) return;
-                event.preventDefault();
-                if (event.dataTransfer) {
-                  event.dataTransfer.dropEffect = "move";
+              onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                if (
+                  (event.target as HTMLElement | null)?.closest(
+                    ".tab-close-btn",
+                  )
+                ) {
+                  return;
                 }
-                if (sourceId && sourceId !== tab.id && dropTargetTabId !== tab.id) {
-                  setDropTargetTabId(tab.id);
-                }
+                if (!onReorderTab || tabs.length <= 1) return;
+
+                activePointerCleanupRef.current?.();
+
+                const startX = event.clientX;
+                const startY = event.clientY;
+                const sourceId = tab.id;
+                let isDraggingTab = false;
+                let currentDropTargetId: string | null = null;
+
+                const cleanup = () => {
+                  window.removeEventListener("pointermove", handlePointerMove);
+                  window.removeEventListener("pointerup", handlePointerUp);
+                  window.removeEventListener(
+                    "pointercancel",
+                    handlePointerCancel,
+                  );
+                  if (activePointerCleanupRef.current === cleanup) {
+                    activePointerCleanupRef.current = null;
+                  }
+                };
+
+                const handlePointerMove = (moveEvent: PointerEvent) => {
+                  if (!isDraggingTab) {
+                    if (
+                      Math.hypot(
+                        moveEvent.clientX - startX,
+                        moveEvent.clientY - startY,
+                      ) < TAB_DRAG_THRESHOLD_PX
+                    ) {
+                      return;
+                    }
+                    isDraggingTab = true;
+                    dragSourceIdRef.current = sourceId;
+                    suppressClickRef.current = true;
+                    setDraggingTabId(sourceId);
+                  }
+
+                  const hoveredTabId = findTabIdAtClientX(moveEvent.clientX);
+                  const nextDropTargetId =
+                    hoveredTabId && hoveredTabId !== sourceId
+                      ? hoveredTabId
+                      : null;
+                  if (currentDropTargetId !== nextDropTargetId) {
+                    currentDropTargetId = nextDropTargetId;
+                    setDropTargetTabId(nextDropTargetId);
+                  }
+
+                  if (
+                    isPointInsideElement(
+                      leftScrollBtnRef.current,
+                      moveEvent.clientX,
+                      moveEvent.clientY,
+                    )
+                  ) {
+                    startArrowDragHover("left");
+                  } else if (
+                    isPointInsideElement(
+                      rightScrollBtnRef.current,
+                      moveEvent.clientX,
+                      moveEvent.clientY,
+                    )
+                  ) {
+                    startArrowDragHover("right");
+                  } else {
+                    clearHoverScrollTimers();
+                  }
+                };
+
+                const handlePointerUp = (upEvent: PointerEvent) => {
+                  cleanup();
+                  if (isDraggingTab) {
+                    const targetId =
+                      currentDropTargetId ??
+                      findTabIdAtClientX(upEvent.clientX);
+                    if (targetId && targetId !== sourceId) {
+                      onReorderTab(sourceId, targetId);
+                    }
+                    clearDragState();
+                    if (suppressClickTimeoutRef.current !== null) {
+                      window.clearTimeout(suppressClickTimeoutRef.current);
+                    }
+                    suppressClickTimeoutRef.current = window.setTimeout(() => {
+                      suppressClickRef.current = false;
+                      suppressClickTimeoutRef.current = null;
+                    }, 0);
+                  }
+                };
+
+                const handlePointerCancel = () => {
+                  cleanup();
+                  suppressClickRef.current = false;
+                  if (isDraggingTab) {
+                    clearDragState();
+                  }
+                };
+
+                activePointerCleanupRef.current = cleanup;
+                window.addEventListener("pointermove", handlePointerMove);
+                window.addEventListener("pointerup", handlePointerUp);
+                window.addEventListener("pointercancel", handlePointerCancel);
               }}
-              onDragLeave={() => {
-                if (dropTargetTabId === tab.id) {
-                  setDropTargetTabId(null);
-                }
-              }}
-              onDrop={(event) => {
-                const sourceId = dragSourceIdRef.current ?? draggingTabId;
-                if (!sourceId) return;
-                event.preventDefault();
-                const fromId =
-                  event.dataTransfer?.getData("text/plain") ||
-                  dragSourceIdRef.current;
-                if (fromId && fromId !== tab.id) {
-                  onReorderTab?.(fromId, tab.id);
-                }
-                clearDragState();
-              }}
-              onDragEnd={clearDragState}
               onContextMenu={(event) => {
                 event.preventDefault();
                 onTabContextMenu?.(tab, { x: event.clientX, y: event.clientY });
@@ -284,30 +385,12 @@ export function TabBar({
       </div>
       {canScrollRight && (
         <button
+          ref={rightScrollBtnRef}
           type="button"
           className="tab-scroll-btn tab-scroll-btn-right"
           aria-label={t.scrollRight}
           title={t.scrollRight}
           onClick={() => scrollByOffset(TAB_SCROLL_STEP_PX)}
-          onDragEnter={(event) => {
-            if (dragSourceIdRef.current !== null || draggingTabId !== null) {
-              event.preventDefault();
-              startArrowDragHover("right");
-            }
-          }}
-          onDragOver={(event) => {
-            if (dragSourceIdRef.current !== null || draggingTabId !== null) {
-              event.preventDefault();
-              startArrowDragHover("right");
-            }
-          }}
-          onDragLeave={clearHoverScrollTimers}
-          onDrop={(event) => {
-            if (dragSourceIdRef.current !== null || draggingTabId !== null) {
-              event.preventDefault();
-              clearDragState();
-            }
-          }}
         >
           <ChevronRight size={14} aria-hidden="true" />
         </button>

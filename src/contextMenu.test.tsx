@@ -284,7 +284,7 @@ describe("Context menu item builders", () => {
       "fr",
     );
     expect(frItems.map((item) => item.label)).toEqual([
-      "Ouvrir le dossier contenant",
+      "Ouvrir le dossier",
       "Copier le chemin",
       "Fermer",
       "Fermer tous les onglets",

@@ -342,6 +342,8 @@ textarea:focus-visible,
 
 .tab-item.is-dragging {
   opacity: 0.5;
+  user-select: none;
+  cursor: grabbing;
 }
 
 .tab-item.is-drop-target {
