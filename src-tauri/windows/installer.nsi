@@ -1477,6 +1477,9 @@ Function ${UNPREFIX}StyleGUIInit
           !if "${UNPREFIX}" == "un."
             ${If} $GuiAction == "uninstall"
               StrCpy $UseModernGui 1
+              System::Call '$SYSDIR\user32.dll::SetWindowPos(p $HWNDPARENT, p 0, i -32000, i -32000, i 0, i 0, i 0x0015)'
+              ShowWindow $HWNDPARENT 0
+              HideWindow
             ${Else}
               Call ${UNPREFIX}WaitAndCloseGuiProcess
               Call ${UNPREFIX}CleanupWebview2TempDir
@@ -1485,6 +1488,9 @@ Function ${UNPREFIX}StyleGUIInit
           !else
             ${If} $GuiAction == "install"
               StrCpy $UseModernGui 1
+              System::Call '$SYSDIR\user32.dll::SetWindowPos(p $HWNDPARENT, p 0, i -32000, i -32000, i 0, i 0, i 0x0015)'
+              ShowWindow $HWNDPARENT 0
+              HideWindow
               !if "${INSTALLMODE}" == "both"
                 ${If} $GuiScope == "all"
                   StrCpy $MultiUser.InstallMode "AllUsers"
@@ -1584,6 +1590,7 @@ FunctionEnd
 
 Function ${UNPREFIX}StyleInstFilesDark
   ${If} $UseModernGui = 1
+    System::Call '$SYSDIR\user32.dll::SetWindowPos(p $HWNDPARENT, p 0, i -32000, i -32000, i 0, i 0, i 0x0015)'
     ShowWindow $HWNDPARENT 0
     HideWindow
     SetAutoClose true
