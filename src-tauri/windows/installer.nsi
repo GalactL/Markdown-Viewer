@@ -99,6 +99,7 @@ Var GuiLanguage
 Var GuiDesktopShortcut
 Var GuiStartMenuShortcut
 Var GuiRunApp
+Var GuiProcessHandle
 
 # additional plugins
 ;
@@ -551,6 +552,15 @@ Var Webview2VerifyResult
 !endif
 
 !macro DEFINE_TEMPDIR_FUNCS UNPREFIX
+Function ${UNPREFIX}WaitAndCloseGuiProcess
+  ${If} $GuiProcessHandle != ""
+  ${AndIf} $GuiProcessHandle != 0
+    System::Call '$SYSDIR\kernel32.dll::WaitForSingleObject(p $GuiProcessHandle, i 3000)'
+    System::Call '$SYSDIR\kernel32.dll::CloseHandle(p $GuiProcessHandle)'
+    StrCpy $GuiProcessHandle ""
+  ${EndIf}
+FunctionEnd
+
 Function ${UNPREFIX}CleanupWebview2TempDir
   ${If} $Webview2TempDir != ""
     RMDir /r "$Webview2TempDir"
@@ -957,7 +967,7 @@ Section Install
 
   ${If} $UseModernGui = 1
     !insertmacro WRITE_GUI_PROGRESS 100 "done"
-    Sleep 350
+    Call WaitAndCloseGuiProcess
     Call CleanupWebview2TempDir
   ${EndIf}
 
@@ -973,6 +983,7 @@ SectionEnd
 Var LaunchArgs
 
 Function .onInstSuccess
+  Call WaitAndCloseGuiProcess
   Call CleanupWebview2TempDir
   ; Check for `/R` flag only in silent and passive installers because
   ; GUI installer has a toggle for the user to (re)start the app
@@ -992,12 +1003,16 @@ FunctionEnd
 Function .onInstFailed
   ${If} $UseModernGui = 1
     !insertmacro WRITE_GUI_PROGRESS 100 "done"
-    Sleep 250
   ${EndIf}
+  Call WaitAndCloseGuiProcess
   Call CleanupWebview2TempDir
 FunctionEnd
 
 Function CleanupOnUserAbort
+  ${If} $UseModernGui = 1
+    !insertmacro WRITE_GUI_PROGRESS 100 "done"
+  ${EndIf}
+  Call WaitAndCloseGuiProcess
   Call CleanupWebview2TempDir
 FunctionEnd
 
@@ -1158,7 +1173,7 @@ Section Uninstall
 
   ${If} $UseModernGui = 1
     !insertmacro WRITE_GUI_PROGRESS 100 "done"
-    Sleep 350
+    Call un.WaitAndCloseGuiProcess
     Call un.CleanupWebview2TempDir
   ${EndIf}
 
@@ -1169,6 +1184,14 @@ Section Uninstall
     SetAutoClose true
   ${EndIf}
 SectionEnd
+
+Function un.onUninstFailed
+  ${If} $UseModernGui = 1
+    !insertmacro WRITE_GUI_PROGRESS 100 "done"
+  ${EndIf}
+  Call un.WaitAndCloseGuiProcess
+  Call un.CleanupWebview2TempDir
+FunctionEnd
 
 !if "${INSTALLMODE}" == "both"
 Function SetMultiUserInstallLocation
@@ -1305,7 +1328,7 @@ Function ${UNPREFIX}StyleGUIInit
           FileClose $1
           !insertmacro TRIM_NEWLINE $8
         ${EndIf}
-        ClearErrors
+        System::Call '$SYSDIR\kernel32.dll::GetCurrentProcessId() i .r1'
         ${If} $8 == "en"
         ${OrIf} $8 == "fr"
         ${OrIf} $8 == "de"
@@ -1314,9 +1337,9 @@ Function ${UNPREFIX}StyleGUIInit
         ${OrIf} $8 == "it"
         ${OrIf} $8 == "pt"
         ${OrIf} $8 == "nl"
-          Exec '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --language "$8" --response-file "$Webview2TempDir\response.txt" --progress-file "$Webview2TempDir\progress.txt"'
+          StrCpy $9 '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --language "$8" --parent-pid $1 --response-file "$Webview2TempDir\response.txt" --progress-file "$Webview2TempDir\progress.txt"'
         ${Else}
-          Exec '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --response-file "$Webview2TempDir\response.txt" --progress-file "$Webview2TempDir\progress.txt"'
+          StrCpy $9 '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --parent-pid $1 --response-file "$Webview2TempDir\response.txt" --progress-file "$Webview2TempDir\progress.txt"'
         ${EndIf}
       !else
         StrCpy $8 "current"
@@ -1332,10 +1355,41 @@ Function ${UNPREFIX}StyleGUIInit
         ${Else}
           StrCpy $7 "$PROGRAMFILES32\${PRODUCTNAME}"
         ${EndIf}
-        ClearErrors
-        Exec '"$Webview2TempDir\installer-gui.exe" --mode install --version "${VERSION}" --default-user-dir "$LOCALAPPDATA\${PRODUCTNAME}" --default-all-dir "$7" --default-scope "$8" --response-file "$Webview2TempDir\response.txt" --progress-file "$Webview2TempDir\progress.txt"'
+        System::Call '$SYSDIR\kernel32.dll::GetCurrentProcessId() i .r1'
+        StrCpy $9 '"$Webview2TempDir\installer-gui.exe" --mode install --version "${VERSION}" --default-user-dir "$LOCALAPPDATA\${PRODUCTNAME}" --default-all-dir "$7" --default-scope "$8" --parent-pid $1 --response-file "$Webview2TempDir\response.txt" --progress-file "$Webview2TempDir\progress.txt"'
       !endif
-      ${If} ${Errors}
+      StrCpy $GuiProcessHandle ""
+      ${If} ${NSIS_PTR_SIZE} = 8
+        StrCpy $4 104
+      ${Else}
+        StrCpy $4 68
+      ${EndIf}
+      System::Alloc $4
+      Pop $5
+      System::Call '*(p 0, p 0, i 0, i 0) p .r6'
+      StrCpy $0 0
+      ${If} $5 != 0
+      ${AndIf} $6 != 0
+        System::Call '*$5(i $4)'
+        System::Call '$SYSDIR\kernel32.dll::CreateProcessW(w "$Webview2TempDir\installer-gui.exe", w r9, p 0, p 0, i 0, i 0, p 0, p 0, p r5, p r6) i .r0'
+        ${If} $0 != 0
+          System::Call '*$6(p .r2, p .r3)'
+          StrCpy $GuiProcessHandle $2
+          ${If} $3 != 0
+            System::Call '$SYSDIR\kernel32.dll::CloseHandle(p r3)'
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+      ${If} $5 != 0
+        System::Free $5
+      ${EndIf}
+      ${If} $6 != 0
+        System::Free $6
+      ${EndIf}
+      ${If} $0 = 0
+      ${OrIf} $GuiProcessHandle == ""
+      ${OrIf} $GuiProcessHandle == 0
+        StrCpy $GuiProcessHandle ""
         Call ${UNPREFIX}CleanupWebview2TempDir
         ShowWindow $HWNDPARENT 5
       ${Else}
@@ -1343,11 +1397,22 @@ Function ${UNPREFIX}StyleGUIInit
           ${If} ${FileExists} "$Webview2TempDir\response.txt"
             ${ExitDo}
           ${EndIf}
-          Sleep 50
+          System::Call '$SYSDIR\kernel32.dll::WaitForSingleObject(p $GuiProcessHandle, i 50) i .r0'
+          ${If} $0 = 0
+          ${OrIf} $0 = -1
+            ${If} ${FileExists} "$Webview2TempDir\response.txt"
+              ${ExitDo}
+            ${EndIf}
+            System::Call '$SYSDIR\kernel32.dll::CloseHandle(p $GuiProcessHandle)'
+            StrCpy $GuiProcessHandle ""
+            Call ${UNPREFIX}CleanupWebview2TempDir
+            ShowWindow $HWNDPARENT 5
+            Return
+          ${EndIf}
         ${Loop}
         !insertmacro PARSE_GUI_RESPONSE
         ${If} $GuiAction == "fallback"
-          Sleep 100
+          Call ${UNPREFIX}WaitAndCloseGuiProcess
           Call ${UNPREFIX}CleanupWebview2TempDir
           ShowWindow $HWNDPARENT 5
         ${Else}
@@ -1355,7 +1420,7 @@ Function ${UNPREFIX}StyleGUIInit
             ${If} $GuiAction == "uninstall"
               StrCpy $UseModernGui 1
             ${Else}
-              Sleep 150
+              Call ${UNPREFIX}WaitAndCloseGuiProcess
               Call ${UNPREFIX}CleanupWebview2TempDir
               Quit
             ${EndIf}
@@ -1378,7 +1443,7 @@ Function ${UNPREFIX}StyleGUIInit
               Pop $0
               ${If} $0 = 0
                 !insertmacro WRITE_GUI_PROGRESS 100 "done"
-                Sleep 250
+                Call ${UNPREFIX}WaitAndCloseGuiProcess
                 Call ${UNPREFIX}CleanupWebview2TempDir
                 ShowWindow $HWNDPARENT 5
                 MessageBox MB_ICONSTOP "Invalid installation directory: $INSTDIR"
@@ -1389,7 +1454,7 @@ Function ${UNPREFIX}StyleGUIInit
                 StrCpy $AppStartMenuFolder "${STARTMENUFOLDER}"
               !endif
             ${Else}
-              Sleep 150
+              Call ${UNPREFIX}WaitAndCloseGuiProcess
               Call ${UNPREFIX}CleanupWebview2TempDir
               Quit
             ${EndIf}

@@ -28,6 +28,7 @@ struct CliArgs {
     default_language: String,
     response_file: Option<PathBuf>,
     progress_file: Option<PathBuf>,
+    parent_pid: Option<u32>,
 }
 
 impl Default for CliArgs {
@@ -41,6 +42,7 @@ impl Default for CliArgs {
             default_language: "en".to_string(),
             response_file: None,
             progress_file: None,
+            parent_pid: None,
         }
     }
 }
@@ -93,6 +95,15 @@ fn parse_args() -> CliArgs {
             "--progress-file" => {
                 if let Some(v) = args.next() {
                     cfg.progress_file = Some(PathBuf::from(v));
+                }
+            }
+            "--parent-pid" => {
+                if let Some(v) = args.next() {
+                    if let Ok(pid) = v.parse::<u32>() {
+                        if pid > 0 {
+                            cfg.parent_pid = Some(pid);
+                        }
+                    }
                 }
             }
             _ => {}
@@ -171,6 +182,40 @@ fn apply_dark_titlebar(window: &tao::window::Window) {
 
 #[cfg(not(target_os = "windows"))]
 fn apply_dark_titlebar(_window: &tao::window::Window) {}
+
+#[cfg(target_os = "windows")]
+fn is_parent_exited(parent_pid: u32) -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(
+            dw_desired_access: u32,
+            b_inherit_handle: i32,
+            dw_process_id: u32,
+        ) -> isize;
+        fn WaitForSingleObject(h_handle: isize, dw_milliseconds: u32) -> u32;
+        fn CloseHandle(h_object: isize) -> i32;
+        fn GetLastError() -> u32;
+    }
+
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    const WAIT_OBJECT_0: u32 = 0;
+    const ERROR_INVALID_PARAMETER: u32 = 87;
+
+    unsafe {
+        let handle = OpenProcess(SYNCHRONIZE, 0, parent_pid);
+        if handle == 0 {
+            return GetLastError() == ERROR_INVALID_PARAMETER;
+        }
+        let wait = WaitForSingleObject(handle, 0);
+        let _ = CloseHandle(handle);
+        wait == WAIT_OBJECT_0
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_parent_exited(_parent_pid: u32) -> bool {
+    false
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "type")]
@@ -1537,6 +1582,7 @@ fn main() {
 
     let response_file = cfg.response_file.clone();
     let progress_file = cfg.progress_file.clone();
+    let parent_pid = cfg.parent_pid;
     let mut responded = false;
     let mut in_progress = false;
 
@@ -1646,6 +1692,12 @@ fn main() {
                                                         }
                                                     }
                                                 }
+                                            }
+                                        }
+                                        if let Some(pid) = parent_pid {
+                                            if is_parent_exited(pid) {
+                                                let _ = proxy.send_event(UserEvent::ProgressDone);
+                                                break;
                                             }
                                         }
                                         thread::sleep(Duration::from_millis(80));
