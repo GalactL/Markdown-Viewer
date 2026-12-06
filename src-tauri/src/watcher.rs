@@ -182,7 +182,7 @@ pub fn unwatch_file(state: State<'_, WatcherState>, path: String) -> Result<(), 
     let target_path = PathBuf::from(&path);
     let normalized_key = normalize_path(&target_path);
 
-    let removed_original = {
+    {
         let mut watched_guard = state
             .watched_paths
             .lock()
@@ -190,8 +190,8 @@ pub fn unwatch_file(state: State<'_, WatcherState>, path: String) -> Result<(), 
 
         watched_guard
             .remove(&normalized_key)
-            .or_else(|| watched_guard.remove(&target_path))
-    };
+            .or_else(|| watched_guard.remove(&target_path));
+    }
 
     if let Ok(mut emitted_guard) = state.last_emitted.lock() {
         emitted_guard.remove(&normalized_key);
@@ -204,11 +204,7 @@ pub fn unwatch_file(state: State<'_, WatcherState>, path: String) -> Result<(), 
         .map_err(|_| "Failed to acquire file watcher lock".to_string())?;
 
     if let Some(watcher) = watcher_guard.as_mut() {
-        let unwatch_target = removed_original
-            .as_deref()
-            .map(PathBuf::from)
-            .unwrap_or(target_path);
-        let _ = watcher.unwatch(&unwatch_target);
+        let _ = watcher.unwatch(&normalized_key);
     }
 
     Ok(())
