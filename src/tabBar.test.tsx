@@ -380,4 +380,38 @@ describe("TabBar", () => {
     });
     expect(scrollBySpy).toHaveBeenCalledTimes(2);
   });
+
+  it("verifies draggable is false when tabs.length === 1 or onReorderTab is omitted, and true when tabs.length > 1 with onReorderTab", () => {
+    // 1. Single tab with onReorderTab -> draggable should be false (draggable={false})
+    const container1 = renderTabBar({
+      tabs: [makeTab("tab-1", "one.md")],
+      activeTabId: "tab-1",
+      onSelectTab: () => {},
+      onCloseTab: () => {},
+      onReorderTab: () => {},
+    });
+    const tabItem1 = container1.querySelector<HTMLElement>('[role="tab"]')!;
+    expect(tabItem1.getAttribute("draggable")).toBe("false");
+
+    // 2. Multiple tabs without onReorderTab -> draggable should be false
+    const container2 = renderTabBar({
+      tabs: [makeTab("tab-1", "one.md"), makeTab("tab-2", "two.md")],
+      activeTabId: "tab-1",
+      onSelectTab: () => {},
+      onCloseTab: () => {},
+    });
+    const tabItem2 = container2.querySelector<HTMLElement>('[role="tab"]')!;
+    expect(tabItem2.getAttribute("draggable")).toBe("false");
+
+    // 3. Multiple tabs with onReorderTab -> draggable should be true
+    const container3 = renderTabBar({
+      tabs: [makeTab("tab-1", "one.md"), makeTab("tab-2", "two.md")],
+      activeTabId: "tab-1",
+      onSelectTab: () => {},
+      onCloseTab: () => {},
+      onReorderTab: () => {},
+    });
+    const tabItem3 = container3.querySelector<HTMLElement>('[role="tab"]')!;
+    expect(tabItem3.getAttribute("draggable")).toBe("true");
+  });
 });

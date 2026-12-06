@@ -157,17 +157,23 @@ export function TabBar({
           title={t.scrollLeft}
           onClick={() => scrollByOffset(-TAB_SCROLL_STEP_PX)}
           onDragEnter={(event) => {
-            event.preventDefault();
-            startArrowDragHover("left");
+            if (dragSourceIdRef.current !== null || draggingTabId !== null) {
+              event.preventDefault();
+              startArrowDragHover("left");
+            }
           }}
           onDragOver={(event) => {
-            event.preventDefault();
-            startArrowDragHover("left");
+            if (dragSourceIdRef.current !== null || draggingTabId !== null) {
+              event.preventDefault();
+              startArrowDragHover("left");
+            }
           }}
           onDragLeave={clearHoverScrollTimers}
           onDrop={(event) => {
-            event.preventDefault();
-            clearDragState();
+            if (dragSourceIdRef.current !== null || draggingTabId !== null) {
+              event.preventDefault();
+              clearDragState();
+            }
           }}
         >
           <ChevronLeft size={14} aria-hidden="true" />
@@ -193,7 +199,7 @@ export function TabBar({
               role="tab"
               tabIndex={isActive ? 0 : -1}
               aria-selected={isActive}
-              draggable
+              draggable={Boolean(onReorderTab) && tabs.length > 1}
               className={`tab-item${isActive ? " is-active" : ""}${isDragging ? " is-dragging" : ""}${isDropTarget ? " is-drop-target" : ""}`}
               title={tab.path ?? tab.name}
               onClick={() => onSelectTab(tab.id)}
@@ -206,11 +212,12 @@ export function TabBar({
                 }
               }}
               onDragOver={(event) => {
+                const sourceId = dragSourceIdRef.current ?? draggingTabId;
+                if (!sourceId) return;
                 event.preventDefault();
                 if (event.dataTransfer) {
                   event.dataTransfer.dropEffect = "move";
                 }
-                const sourceId = dragSourceIdRef.current ?? draggingTabId;
                 if (sourceId && sourceId !== tab.id && dropTargetTabId !== tab.id) {
                   setDropTargetTabId(tab.id);
                 }
@@ -221,6 +228,8 @@ export function TabBar({
                 }
               }}
               onDrop={(event) => {
+                const sourceId = dragSourceIdRef.current ?? draggingTabId;
+                if (!sourceId) return;
                 event.preventDefault();
                 const fromId =
                   event.dataTransfer?.getData("text/plain") ||
@@ -281,17 +290,23 @@ export function TabBar({
           title={t.scrollRight}
           onClick={() => scrollByOffset(TAB_SCROLL_STEP_PX)}
           onDragEnter={(event) => {
-            event.preventDefault();
-            startArrowDragHover("right");
+            if (dragSourceIdRef.current !== null || draggingTabId !== null) {
+              event.preventDefault();
+              startArrowDragHover("right");
+            }
           }}
           onDragOver={(event) => {
-            event.preventDefault();
-            startArrowDragHover("right");
+            if (dragSourceIdRef.current !== null || draggingTabId !== null) {
+              event.preventDefault();
+              startArrowDragHover("right");
+            }
           }}
           onDragLeave={clearHoverScrollTimers}
           onDrop={(event) => {
-            event.preventDefault();
-            clearDragState();
+            if (dragSourceIdRef.current !== null || draggingTabId !== null) {
+              event.preventDefault();
+              clearDragState();
+            }
           }}
         >
           <ChevronRight size={14} aria-hidden="true" />
