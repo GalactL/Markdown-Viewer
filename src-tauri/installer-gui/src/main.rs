@@ -296,31 +296,92 @@ fn build_html(cfg: &CliArgs) -> String {
     flex-direction: column;
     justify-content: flex-start;
   }}
-  .lang-select {{
+  .dropdown {{
+    position: relative;
     width: 240px;
     max-width: 100%;
+  }}
+  .dropdown-trigger {{
+    width: 100%;
     height: 40px;
-    padding: 10px 38px 10px 14px;
-    appearance: none;
-    -webkit-appearance: none;
-    background-color: #132647;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 14px center;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #132647;
     border: 1.5px solid #1E3A5F;
     border-radius: 8px;
     color: #F8FAFC;
     font-size: 13.5px;
+    font-weight: 500;
     font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-    outline: none;
     cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
   }}
-  .lang-select:focus {{
+  .dropdown-trigger:hover {{
+    background: #162E57;
+    border-color: #2B4F82;
+  }}
+  .dropdown-trigger.open,
+  .dropdown-trigger:focus {{
+    outline: none;
     border-color: #38BDF8;
   }}
-  .lang-select option {{
-    background: #132647;
+  .dropdown-chevron {{
+    flex-shrink: 0;
+    transition: transform 0.15s ease;
+  }}
+  .dropdown-trigger.open .dropdown-chevron {{
+    transform: rotate(180deg);
+  }}
+  .dropdown-menu {{
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    width: 100%;
+    background: #0F1F3A;
+    border: 1px solid #1E3A5F;
+    border-radius: 8px;
+    padding: 4px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }}
+  .dropdown-option {{
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 6px;
+    background: transparent;
+    border: none;
+    color: #CBD5E1;
+    font-size: 13.5px;
+    font-weight: 500;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.12s ease, color 0.12s ease;
+  }}
+  .dropdown-option:hover {{
+    background: rgba(56, 189, 248, 0.16);
     color: #F8FAFC;
+  }}
+  .dropdown-option.active {{
+    color: #38BDF8;
+    font-weight: 600;
+  }}
+  .dropdown-check {{
+    opacity: 0;
+    font-size: 13px;
+    color: #38BDF8;
+  }}
+  .dropdown-option.active .dropdown-check {{
+    opacity: 1;
   }}
   .card {{
     background: #132647;
@@ -504,11 +565,23 @@ fn build_html(cfg: &CliArgs) -> String {
 
     <!-- Install Page 1: Language -->
     <div id="page-lang" class="content hidden">
-      <label id="lang-title" class="section-title" for="lang-select">Choose language</label>
-      <select id="lang-select" class="lang-select" onchange="selectLanguage(this.value)">
-        <option value="en">English</option>
-        <option value="fr">Fran&#x00e7;ais</option>
-      </select>
+      <div id="lang-title" class="section-title">Choose language</div>
+      <div id="lang-dropdown" class="dropdown">
+        <button id="lang-trigger" type="button" class="dropdown-trigger" aria-haspopup="listbox" aria-expanded="false" onclick="toggleLangMenu(event)">
+          <span id="lang-trigger-label">English</span>
+          <svg class="dropdown-chevron" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div id="lang-menu" class="dropdown-menu hidden" role="listbox">
+          <button id="lang-opt-en" type="button" class="dropdown-option" role="option" onclick="chooseLanguage('en')">
+            <span>English</span>
+            <span class="dropdown-check">&#x2713;</span>
+          </button>
+          <button id="lang-opt-fr" type="button" class="dropdown-option" role="option" onclick="chooseLanguage('fr')">
+            <span>Fran&#x00e7;ais</span>
+            <span class="dropdown-check">&#x2713;</span>
+          </button>
+        </div>
+      </div>
       <p id="lang-note" class="meta-note">Select the language for setup and Markdown Viewer.</p>
     </div>
 
@@ -672,9 +745,51 @@ fn build_html(cfg: &CliArgs) -> String {
     scopeSummary.textContent = scope === "all" ? t.scopeSummaryAll : t.scopeSummaryCurrent;
   }}
 
+  const langTrigger = document.getElementById("lang-trigger");
+  const langTriggerLabel = document.getElementById("lang-trigger-label");
+  const langMenu = document.getElementById("lang-menu");
+  const langDropdown = document.getElementById("lang-dropdown");
+
+  function closeLangMenu() {{
+    langMenu.classList.add("hidden");
+    langTrigger.classList.remove("open");
+    langTrigger.setAttribute("aria-expanded", "false");
+  }}
+
+  function toggleLangMenu(event) {{
+    event.stopPropagation();
+    const isOpen = !langMenu.classList.contains("hidden");
+    if (isOpen) {{
+      closeLangMenu();
+    }} else {{
+      langMenu.classList.remove("hidden");
+      langTrigger.classList.add("open");
+      langTrigger.setAttribute("aria-expanded", "true");
+    }}
+  }}
+
+  function chooseLanguage(l) {{
+    selectLanguage(l);
+    closeLangMenu();
+  }}
+
+  document.addEventListener("click", (event) => {{
+    if (!langDropdown.contains(event.target)) {{
+      closeLangMenu();
+    }}
+  }});
+
+  document.addEventListener("keydown", (event) => {{
+    if (event.key === "Escape") {{
+      closeLangMenu();
+    }}
+  }});
+
   function selectLanguage(l) {{
     lang = l === "fr" ? "fr" : "en";
-    document.getElementById("lang-select").value = lang;
+    langTriggerLabel.textContent = lang === "fr" ? "Français" : "English";
+    document.getElementById("lang-opt-en").classList.toggle("active", lang === "en");
+    document.getElementById("lang-opt-fr").classList.toggle("active", lang === "fr");
     applyTranslations();
   }}
 
