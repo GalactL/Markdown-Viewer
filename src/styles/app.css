@@ -1211,6 +1211,38 @@ label.settings-row-label {
   color: #0d1117;
 }
 
+.settings-select {
+  height: 34px;
+  min-width: 156px;
+  padding: 0 2rem 0 0.7rem;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.settings-select:hover {
+  border-color: var(--text-muted);
+  background-color: var(--bg-elevated);
+}
+
+.settings-select:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.settings-select option {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
 .toggle-switch {
   position: relative;
   display: inline-flex;
@@ -1350,6 +1382,10 @@ label.settings-row-label {
     justify-content: space-between;
   }
 
+  .settings-select {
+    width: 100%;
+  }
+
   .settings-range-input {
     flex: 1;
     width: auto;
@@ -1436,6 +1472,7 @@ label.settings-row-label {
 
   .settings-tab,
   .segmented-btn,
+  .settings-select,
   .toggle-switch,
   .toggle-switch-thumb {
     transition: none;

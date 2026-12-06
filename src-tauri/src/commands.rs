@@ -160,10 +160,9 @@ pub fn is_self_updatable() -> bool {
 
 pub fn parse_installed_language(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
-    if trimmed == "en" || trimmed == "fr" {
-        Some(trimmed.to_string())
-    } else {
-        None
+    match trimmed {
+        "en" | "fr" | "de" | "es" | "pl" | "it" | "pt" | "nl" => Some(trimmed.to_string()),
+        _ => None,
     }
 }
 
@@ -280,11 +279,17 @@ mod tests {
     }
 
     #[test]
-    fn parse_installed_language_accepts_en_and_fr_only() {
-        assert_eq!(parse_installed_language("en"), Some("en".to_string()));
-        assert_eq!(parse_installed_language("fr\r\n"), Some("fr".to_string()));
-        assert_eq!(parse_installed_language("  en  "), Some("en".to_string()));
-        assert_eq!(parse_installed_language("de"), None);
+    fn parse_installed_language_accepts_supported_european_languages() {
+        for code in ["en", "fr", "de", "es", "pl", "it", "pt", "nl"] {
+            assert_eq!(parse_installed_language(code), Some(code.to_string()));
+            assert_eq!(
+                parse_installed_language(&format!("  {code}\r\n")),
+                Some(code.to_string())
+            );
+        }
+        assert_eq!(parse_installed_language("ja"), None);
+        assert_eq!(parse_installed_language("zh"), None);
         assert_eq!(parse_installed_language(""), None);
+        assert_eq!(parse_installed_language("   "), None);
     }
 }

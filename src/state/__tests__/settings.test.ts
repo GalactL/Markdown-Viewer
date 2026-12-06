@@ -32,7 +32,7 @@ describe("settings state & persistence", () => {
       lineHeight: 0.5,
       zoom: 250,
       theme: "neon" as AppSettings["theme"],
-      language: "es" as AppSettings["language"],
+      language: "ja" as AppSettings["language"],
       fontFamily: "comic-sans" as AppSettings["fontFamily"],
       maxWidth: "500px" as AppSettings["maxWidth"],
       defaultMode: "edit" as AppSettings["defaultMode"],
@@ -155,11 +155,26 @@ describe("settings state & persistence", () => {
   it("defaults language to system and normalizes valid and invalid values", () => {
     expect(DEFAULT_SETTINGS.language).toBe("system");
     expect(normalizeSettings({}).language).toBe("system");
-    expect(normalizeSettings({ language: "en" }).language).toBe("en");
-    expect(normalizeSettings({ language: "fr" }).language).toBe("fr");
-    expect(normalizeSettings({ language: "system" }).language).toBe("system");
+    const validLanguages: AppSettings["language"][] = [
+      "system",
+      "en",
+      "fr",
+      "de",
+      "es",
+      "pl",
+      "it",
+      "pt",
+      "nl",
+    ];
+    for (const lang of validLanguages) {
+      expect(normalizeSettings({ language: lang }).language).toBe(lang);
+    }
     expect(
-      normalizeSettings({ language: "de" as AppSettings["language"] }).language,
+      normalizeSettings({ language: "ja" as AppSettings["language"] }).language,
+    ).toBe("system");
+    expect(
+      normalizeSettings({ language: "invalid" as AppSettings["language"] })
+        .language,
     ).toBe("system");
   });
 });

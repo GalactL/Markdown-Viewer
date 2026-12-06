@@ -45,9 +45,11 @@ import {
   applySettingsToDocument,
   clampZoom,
   loadSettings,
+  normalizeSettings,
   saveSettings,
   SETTINGS_STORAGE_KEY,
   type AppSettings,
+  type LanguageSetting,
 } from "./state/settings.ts";
 import { useTabsStore, type TabItem } from "./state/tabs.ts";
 import {
@@ -72,6 +74,7 @@ import { StatusBar } from "./components/StatusBar.tsx";
 import { UpdatePrompt } from "./components/UpdatePrompt.tsx";
 import { ContextMenu, type ContextMenuItem } from "./components/ContextMenu.tsx";
 import {
+  TRANSLATIONS,
   getTranslations,
   resolveLanguage,
   type ResolvedLanguage,
@@ -627,13 +630,16 @@ export function App({
       .then((installedLang) => {
         if (
           !cancelled &&
-          (installedLang === "en" || installedLang === "fr")
+          typeof installedLang === "string" &&
+          Object.prototype.hasOwnProperty.call(TRANSLATIONS, installedLang)
         ) {
-          setSettings((prev) =>
-            prev.language === installedLang
-              ? prev
-              : { ...prev, language: installedLang },
-          );
+          setSettings((prev) => {
+            const next = normalizeSettings({
+              ...prev,
+              language: installedLang as LanguageSetting,
+            });
+            return prev.language === next.language ? prev : next;
+          });
         }
       })
       .catch(() => {

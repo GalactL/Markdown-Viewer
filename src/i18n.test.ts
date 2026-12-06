@@ -40,6 +40,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 }));
 
 import {
+  TRANSLATIONS,
   getTranslations,
   resolveLanguage,
   type ResolvedLanguage,
@@ -123,12 +124,22 @@ afterEach(() => {
 });
 
 describe("resolveLanguage & translation dictionaries", () => {
-  it("resolves system language from navigator.language (fr* -> fr, otherwise en)", () => {
+  it("resolves system language from navigator.language for all supported locales and falls back to en", () => {
     expect(resolveLanguage("system", "fr-FR")).toBe("fr");
     expect(resolveLanguage("system", "fr-CA")).toBe("fr");
     expect(resolveLanguage("system", "FR")).toBe("fr");
+    expect(resolveLanguage("system", "de-DE")).toBe("de");
+    expect(resolveLanguage("system", "de-AT")).toBe("de");
+    expect(resolveLanguage("system", "es-ES")).toBe("es");
+    expect(resolveLanguage("system", "es-MX")).toBe("es");
+    expect(resolveLanguage("system", "pl-PL")).toBe("pl");
+    expect(resolveLanguage("system", "it-IT")).toBe("it");
+    expect(resolveLanguage("system", "pt-BR")).toBe("pt");
+    expect(resolveLanguage("system", "pt-PT")).toBe("pt");
+    expect(resolveLanguage("system", "nl-NL")).toBe("nl");
+    expect(resolveLanguage("system", "nl-BE")).toBe("nl");
     expect(resolveLanguage("system", "en-US")).toBe("en");
-    expect(resolveLanguage("system", "de-DE")).toBe("en");
+    expect(resolveLanguage("system", "ja-JP")).toBe("en");
     expect(resolveLanguage("system", "")).toBe("en");
 
     const navSpy = vi
@@ -136,34 +147,128 @@ describe("resolveLanguage & translation dictionaries", () => {
       .mockReturnValue("fr-FR");
     expect(resolveLanguage("system")).toBe("fr");
 
+    navSpy.mockReturnValue("de-DE");
+    expect(resolveLanguage("system")).toBe("de");
+
+    navSpy.mockReturnValue("pl-PL");
+    expect(resolveLanguage("system")).toBe("pl");
+
     navSpy.mockReturnValue("en-GB");
     expect(resolveLanguage("system")).toBe("en");
   });
 
-  it("respects explicit en and fr settings regardless of navigator.language", () => {
-    vi.spyOn(window.navigator, "language", "get").mockReturnValue("fr-FR");
-    expect(resolveLanguage("en")).toBe("en");
-    expect(resolveLanguage("en", "fr-FR")).toBe("en");
+  it("respects explicit language settings regardless of navigator.language", () => {
+    const allLanguages: ResolvedLanguage[] = [
+      "en",
+      "fr",
+      "de",
+      "es",
+      "pl",
+      "it",
+      "pt",
+      "nl",
+    ];
+    vi.spyOn(window.navigator, "language", "get").mockReturnValue("ja-JP");
 
-    vi.spyOn(window.navigator, "language", "get").mockReturnValue("en-US");
-    expect(resolveLanguage("fr")).toBe("fr");
-    expect(resolveLanguage("fr", "en-US")).toBe("fr");
+    for (const lang of allLanguages) {
+      expect(resolveLanguage(lang)).toBe(lang);
+      expect(resolveLanguage(lang, "fr-FR")).toBe(lang);
+    }
   });
 
-  it("provides distinct French and English translations", () => {
+  it("provides complete translations for all 8 supported languages", () => {
+    const allLanguages: ResolvedLanguage[] = [
+      "en",
+      "fr",
+      "de",
+      "es",
+      "pl",
+      "it",
+      "pt",
+      "nl",
+    ];
+    expect(Object.keys(TRANSLATIONS).sort()).toEqual([...allLanguages].sort());
+
+    const reference = TRANSLATIONS.en;
+
+    function verifyShape(
+      refNode: unknown,
+      targetNode: unknown,
+      path: string,
+    ): void {
+      if (typeof refNode === "string") {
+        expect(typeof targetNode, path).toBe("string");
+        expect((targetNode as string).trim().length, path).toBeGreaterThan(0);
+        return;
+      }
+      if (typeof refNode === "function") {
+        expect(typeof targetNode, path).toBe("function");
+        const fn = targetNode as (...args: unknown[]) => string;
+        const sample =
+          fn.length >= 2 ? fn(2, 5) : fn(path.includes("zoom") ? 100 : "test");
+        expect(typeof sample, `${path}()`).toBe("string");
+        expect(sample.trim().length, `${path}()`).toBeGreaterThan(0);
+        return;
+      }
+      expect(typeof targetNode, path).toBe("object");
+      expect(targetNode, path).not.toBeNull();
+      const refObj = refNode as Record<string, unknown>;
+      const targetObj = targetNode as Record<string, unknown>;
+      expect(Object.keys(targetObj).sort(), path).toEqual(
+        Object.keys(refObj).sort(),
+      );
+      for (const key of Object.keys(refObj)) {
+        verifyShape(refObj[key], targetObj[key], `${path}.${key}`);
+      }
+    }
+
+    for (const lang of allLanguages) {
+      verifyShape(reference, TRANSLATIONS[lang], lang);
+      const opts = TRANSLATIONS[lang].settings.languageOptions;
+      expect(opts.en).toBe("English");
+      expect(opts.fr).toBe("Français");
+      expect(opts.de).toBe("Deutsch");
+      expect(opts.es).toBe("Español");
+      expect(opts.pl).toBe("Polski");
+      expect(opts.it).toBe("Italiano");
+      expect(opts.pt).toBe("Português");
+      expect(opts.nl).toBe("Nederlands");
+    }
+  });
+
+  it("provides distinct localized translations and pluralization across languages", () => {
     const enT = getTranslations("en");
     const frT = getTranslations("fr");
+    const deT = getTranslations("de");
+    const esT = getTranslations("es");
+    const plT = getTranslations("pl");
+    const itT = getTranslations("it");
+    const ptT = getTranslations("pt");
+    const nlT = getTranslations("nl");
 
     expect(enT.toolbar.open).toBe("Open");
     expect(frT.toolbar.open).toBe("Ouvrir");
-    expect(enT.toolbar.save).toBe("Save");
-    expect(frT.toolbar.save).toBe("Enregistrer");
-    expect(enT.settings.tabs.appearance).toBe("Appearance");
-    expect(frT.settings.tabs.appearance).toBe("Apparence");
+    expect(deT.toolbar.open).toBe("Öffnen");
+    expect(esT.toolbar.open).toBe("Abrir");
+    expect(plT.toolbar.open).toBe("Otwórz");
+    expect(itT.toolbar.open).toBe("Apri");
+    expect(ptT.toolbar.open).toBe("Abrir");
+    expect(nlT.toolbar.open).toBe("Openen");
+
     expect(enT.statusBar.stats(1, 2)).toBe("1 word · 2 lines");
     expect(frT.statusBar.stats(1, 2)).toBe("1 mot · 2 lignes");
+    expect(deT.statusBar.stats(1, 2)).toBe("1 Wort · 2 Zeilen");
+    expect(esT.statusBar.stats(1, 2)).toBe("1 palabra · 2 líneas");
+    expect(plT.statusBar.stats(1, 2)).toBe("1 słowo · 2 linie");
+    expect(plT.statusBar.stats(5, 5)).toBe("5 słów · 5 linii");
+    expect(itT.statusBar.stats(1, 2)).toBe("1 parola · 2 righe");
+    expect(ptT.statusBar.stats(1, 2)).toBe("1 palavra · 2 linhas");
+    expect(nlT.statusBar.stats(1, 2)).toBe("1 woord · 2 regels");
+
     expect(enT.status.savedMultiple(3)).toBe("Saved 3 files");
     expect(frT.status.savedMultiple(3)).toBe("3 fichiers enregistrés");
+    expect(plT.status.savedMultiple(2)).toBe("Zapisano 2 pliki");
+    expect(plT.status.savedMultiple(5)).toBe("Zapisano 5 plików");
   });
 });
 
@@ -295,7 +400,7 @@ describe("UI components FR/EN localization", () => {
     ]);
   });
 
-  it("allows switching language in SettingsModal between English and Français", () => {
+  it("allows switching language in SettingsModal across all supported languages", () => {
     function ControlledModal() {
       const [settings, setSettings] = useState<AppSettings>({
         ...DEFAULT_SETTINGS,
@@ -315,34 +420,85 @@ describe("UI components FR/EN localization", () => {
       Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
         (btn) => btn.textContent?.trim() === label,
       );
+    const selectLanguage = (lang: AppSettings["language"]) => {
+      const select = container.querySelector<HTMLSelectElement>(
+        "select.settings-select",
+      )!;
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLSelectElement.prototype,
+        "value",
+      )?.set;
+      act(() => {
+        setter?.call(select, lang);
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    };
 
     expect(container.querySelector(".settings-title")?.textContent).toBe(
       "Settings",
     );
 
-    // Navigate to Behavior tab and select Français
+    // Navigate to Behavior tab and verify all 9 language options
     act(() => {
       findBtn("Behavior")!.click();
     });
     expect(container.textContent).toContain("Language");
-    act(() => {
-      findBtn("Français")!.click();
-    });
 
+    const select = container.querySelector<HTMLSelectElement>(
+      "select.settings-select",
+    )!;
+    expect(select).toBeTruthy();
+    const optionValues = Array.from(select.options).map((opt) => opt.value);
+    const optionLabels = Array.from(select.options).map((opt) => opt.textContent);
+    expect(optionValues).toEqual([
+      "system",
+      "en",
+      "fr",
+      "de",
+      "es",
+      "pl",
+      "it",
+      "pt",
+      "nl",
+    ]);
+    expect(optionLabels).toEqual([
+      "System",
+      "English",
+      "Français",
+      "Deutsch",
+      "Español",
+      "Polski",
+      "Italiano",
+      "Português",
+      "Nederlands",
+    ]);
+
+    // Switch to Français
+    selectLanguage("fr");
     expect(container.querySelector(".settings-title")?.textContent).toBe(
       "Paramètres",
     );
-    const tabs = Array.from(
+    const frTabs = Array.from(
       container.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
     ).map((el) => el.textContent);
-    expect(tabs).toEqual(["Apparence", "Comportement", "Éditeur"]);
+    expect(frTabs).toEqual(["Apparence", "Comportement", "Éditeur"]);
     expect(findBtn("Terminé")).toBeTruthy();
     expect(findBtn("Réinitialiser")).toBeTruthy();
 
+    // Switch to Deutsch
+    selectLanguage("de");
+    expect(container.querySelector(".settings-title")?.textContent).toBe(
+      "Einstellungen",
+    );
+
+    // Switch to Polski
+    selectLanguage("pl");
+    expect(container.querySelector(".settings-title")?.textContent).toBe(
+      "Ustawienia",
+    );
+
     // Switch back to English
-    act(() => {
-      findBtn("English")!.click();
-    });
+    selectLanguage("en");
     expect(container.querySelector(".settings-title")?.textContent).toBe(
       "Settings",
     );

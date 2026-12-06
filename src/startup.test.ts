@@ -458,4 +458,37 @@ describe("Narrow-window Outline auto-collapse", () => {
     expect(mockInvoke).not.toHaveBeenCalledWith("get_installed_language");
     expect(document.documentElement.lang).toBe("en");
   });
+
+  it("applies European languages (e.g. de, pl) from get_installed_language on first launch", async () => {
+    for (const lang of ["de", "pl"] as const) {
+      localStorage.clear();
+      mockInvoke.mockImplementation(async (cmd: string) => {
+        if (cmd === "get_installed_language") {
+          return lang;
+        }
+        if (cmd === "get_initial_files") {
+          return [];
+        }
+        return undefined;
+      });
+
+      mount(createElement(App));
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(mockInvoke).toHaveBeenCalledWith("get_installed_language");
+      expect(document.documentElement.lang).toBe(lang);
+
+      act(() => {
+        activeRoot?.unmount();
+      });
+      activeRoot = null;
+      activeContainer?.remove();
+      activeContainer = null;
+    }
+  });
 });
