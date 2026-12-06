@@ -60,6 +60,49 @@ function mockOverflowMetrics(
   });
 }
 
+function mockRect(
+  el: Element,
+  rect: { left: number; right: number; top?: number; bottom?: number },
+): void {
+  const top = rect.top ?? 0;
+  const bottom = rect.bottom ?? 32;
+  const width = rect.right - rect.left;
+  const height = bottom - top;
+  Object.defineProperty(el, "getBoundingClientRect", {
+    configurable: true,
+    value: () => ({
+      left: rect.left,
+      right: rect.right,
+      top,
+      bottom,
+      width,
+      height,
+      x: rect.left,
+      y: top,
+      toJSON: () => ({}),
+    }),
+  });
+}
+
+function dispatchPointerEvent(
+  target: EventTarget,
+  type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel",
+  init: { clientX?: number; clientY?: number; button?: number } = {},
+): void {
+  const eventInit = {
+    bubbles: true,
+    cancelable: true,
+    clientX: init.clientX ?? 0,
+    clientY: init.clientY ?? 0,
+    button: init.button ?? 0,
+  };
+  const event =
+    typeof PointerEvent !== "undefined"
+      ? new PointerEvent(type, eventInit)
+      : new MouseEvent(type, eventInit);
+  target.dispatchEvent(event);
+}
+
 afterEach(() => {
   vi.useRealTimers();
   if (activeRoot) {
@@ -238,13 +281,125 @@ describe("TabBar", () => {
     ).not.toBeNull();
   });
 
-  it("reorders tabs on drag and drop", () => {
+  it("reorders tabs on pointer drag (>= 5px threshold) and suppresses click", () => {
+    vi.useFakeTimers();
     const onReorderTab = vi.fn();
+    const onSelectTab = vi.fn();
     const tabs = [
       makeTab("tab-1", "one.md"),
       makeTab("tab-2", "two.md"),
       makeTab("tab-3", "three.md"),
     ];
+
+    const container = renderTabBar({
+      tabs,
+      activeTabId: "tab-1",
+      onSelectTab,
+      onCloseTab: () => {},
+      onReorderTab,
+    });
+
+    const renderedTabs = container.querySelectorAll<HTMLElement>('[role="tab"]');
+    expect(renderedTabs[0]?.hasAttribute("draggable")).toBe(false);
+    mockRect(renderedTabs[0]!, { left: 0, right: 100 });
+    mockRect(renderedTabs[1]!, { left: 100, right: 200 });
+    mockRect(renderedTabs[2]!, { left: 200, right: 300 });
+
+    act(() => {
+      dispatchPointerEvent(renderedTabs[0]!, "pointerdown", {
+        clientX: 40,
+        clientY: 16,
+        button: 0,
+      });
+    });
+
+    // Movement < 5px does not start dragging yet
+    act(() => {
+      dispatchPointerEvent(window, "pointermove", {
+        clientX: 43,
+        clientY: 16,
+      });
+    });
+    expect(renderedTabs[0]?.classList.contains("is-dragging")).toBe(false);
+
+    // Movement >= 5px activates dragging and highlights drop target
+    act(() => {
+      dispatchPointerEvent(window, "pointermove", {
+        clientX: 250,
+        clientY: 16,
+      });
+    });
+    expect(renderedTabs[0]?.classList.contains("is-dragging")).toBe(true);
+    expect(renderedTabs[2]?.classList.contains("is-drop-target")).toBe(true);
+
+    act(() => {
+      dispatchPointerEvent(window, "pointerup", {
+        clientX: 250,
+        clientY: 16,
+      });
+    });
+
+    expect(onReorderTab).toHaveBeenCalledTimes(1);
+    expect(onReorderTab).toHaveBeenCalledWith("tab-1", "tab-3");
+    expect(renderedTabs[0]?.classList.contains("is-dragging")).toBe(false);
+    expect(renderedTabs[2]?.classList.contains("is-drop-target")).toBe(false);
+
+    // Subsequent synthetic click on release should be suppressed
+    act(() => {
+      renderedTabs[0]!.click();
+    });
+    expect(onSelectTab).not.toHaveBeenCalled();
+
+    // After the micro-timeout resets suppression, normal clicks work again
+    act(() => {
+      vi.advanceTimersByTime(0);
+      renderedTabs[1]!.click();
+    });
+    expect(onSelectTab).toHaveBeenCalledWith("tab-2");
+  });
+
+  it("does not reorder tabs when pointer moves less than 5px and allows click selection", () => {
+    const onReorderTab = vi.fn();
+    const onSelectTab = vi.fn();
+    const tabs = [makeTab("tab-1", "one.md"), makeTab("tab-2", "two.md")];
+
+    const container = renderTabBar({
+      tabs,
+      activeTabId: "tab-1",
+      onSelectTab,
+      onCloseTab: () => {},
+      onReorderTab,
+    });
+
+    const renderedTabs = container.querySelectorAll<HTMLElement>('[role="tab"]');
+    mockRect(renderedTabs[0]!, { left: 0, right: 100 });
+    mockRect(renderedTabs[1]!, { left: 100, right: 200 });
+
+    act(() => {
+      dispatchPointerEvent(renderedTabs[1]!, "pointerdown", {
+        clientX: 150,
+        clientY: 16,
+        button: 0,
+      });
+      dispatchPointerEvent(window, "pointermove", {
+        clientX: 153,
+        clientY: 18,
+      });
+      dispatchPointerEvent(window, "pointerup", {
+        clientX: 153,
+        clientY: 18,
+      });
+      renderedTabs[1]!.click();
+    });
+
+    expect(onReorderTab).not.toHaveBeenCalled();
+    expect(renderedTabs[1]?.classList.contains("is-dragging")).toBe(false);
+    expect(onSelectTab).toHaveBeenCalledWith("tab-2");
+  });
+
+  it("cancels pointer drag on pointercancel without reordering", () => {
+    const onReorderTab = vi.fn();
+    const tabs = [makeTab("tab-1", "one.md"), makeTab("tab-2", "two.md")];
 
     const container = renderTabBar({
       tabs,
@@ -255,35 +410,33 @@ describe("TabBar", () => {
     });
 
     const renderedTabs = container.querySelectorAll<HTMLElement>('[role="tab"]');
-    expect(renderedTabs[0]?.getAttribute("draggable")).toBe("true");
+    mockRect(renderedTabs[0]!, { left: 0, right: 100 });
+    mockRect(renderedTabs[1]!, { left: 100, right: 200 });
 
     act(() => {
-      renderedTabs[0]!.dispatchEvent(
-        new Event("dragstart", { bubbles: true, cancelable: true }),
-      );
+      dispatchPointerEvent(renderedTabs[0]!, "pointerdown", {
+        clientX: 40,
+        clientY: 16,
+        button: 0,
+      });
+      dispatchPointerEvent(window, "pointermove", {
+        clientX: 150,
+        clientY: 16,
+      });
     });
     expect(renderedTabs[0]?.classList.contains("is-dragging")).toBe(true);
+    expect(renderedTabs[1]?.classList.contains("is-drop-target")).toBe(true);
 
     act(() => {
-      renderedTabs[2]!.dispatchEvent(
-        new Event("dragover", { bubbles: true, cancelable: true }),
-      );
-    });
-    expect(renderedTabs[2]?.classList.contains("is-drop-target")).toBe(true);
-
-    act(() => {
-      renderedTabs[2]!.dispatchEvent(
-        new Event("drop", { bubbles: true, cancelable: true }),
-      );
+      dispatchPointerEvent(window, "pointercancel");
     });
 
-    expect(onReorderTab).toHaveBeenCalledTimes(1);
-    expect(onReorderTab).toHaveBeenCalledWith("tab-1", "tab-3");
+    expect(onReorderTab).not.toHaveBeenCalled();
     expect(renderedTabs[0]?.classList.contains("is-dragging")).toBe(false);
-    expect(renderedTabs[2]?.classList.contains("is-drop-target")).toBe(false);
+    expect(renderedTabs[1]?.classList.contains("is-drop-target")).toBe(false);
   });
 
-  it("scrolls tab list after hovering 500ms over scroll arrow while dragging and clears timer on dragleave", () => {
+  it("scrolls tab list after hovering 500ms over scroll arrow while pointer-dragging and clears timer on leave", () => {
     vi.useFakeTimers();
 
     const tabs = [
@@ -321,18 +474,31 @@ describe("TabBar", () => {
       ".tab-scroll-btn-left",
     )!;
 
-    // Start dragging tab-1
+    mockRect(leftBtn, { left: 0, right: 28, top: 0, bottom: 32 });
+    mockRect(renderedTabs[0]!, { left: 28, right: 128, top: 0, bottom: 32 });
+    mockRect(renderedTabs[1]!, { left: 128, right: 228, top: 0, bottom: 32 });
+    mockRect(renderedTabs[2]!, { left: 228, right: 328, top: 0, bottom: 32 });
+    mockRect(rightBtn, { left: 328, right: 356, top: 0, bottom: 32 });
+
+    // Start pointer-dragging tab-1
     act(() => {
-      renderedTabs[0]!.dispatchEvent(
-        new Event("dragstart", { bubbles: true, cancelable: true }),
-      );
+      dispatchPointerEvent(renderedTabs[0]!, "pointerdown", {
+        clientX: 60,
+        clientY: 16,
+        button: 0,
+      });
+      dispatchPointerEvent(window, "pointermove", {
+        clientX: 80,
+        clientY: 16,
+      });
     });
 
-    // Hover over right arrow, then leave before 500ms -> should NOT scroll
+    // Hover over right arrow, then move away before 500ms -> should NOT scroll
     act(() => {
-      rightBtn.dispatchEvent(
-        new Event("dragenter", { bubbles: true, cancelable: true }),
-      );
+      dispatchPointerEvent(window, "pointermove", {
+        clientX: 340,
+        clientY: 16,
+      });
     });
     act(() => {
       vi.advanceTimersByTime(400);
@@ -340,9 +506,10 @@ describe("TabBar", () => {
     expect(scrollBySpy).not.toHaveBeenCalled();
 
     act(() => {
-      rightBtn.dispatchEvent(
-        new Event("dragleave", { bubbles: true, cancelable: true }),
-      );
+      dispatchPointerEvent(window, "pointermove", {
+        clientX: 250,
+        clientY: 16,
+      });
     });
     act(() => {
       vi.advanceTimersByTime(300);
@@ -351,9 +518,10 @@ describe("TabBar", () => {
 
     // Hover over left arrow for 500ms -> scrolls left, and repeats periodically
     act(() => {
-      leftBtn.dispatchEvent(
-        new Event("dragenter", { bubbles: true, cancelable: true }),
-      );
+      dispatchPointerEvent(window, "pointermove", {
+        clientX: 12,
+        clientY: 16,
+      });
     });
     act(() => {
       vi.advanceTimersByTime(500);
@@ -371,9 +539,10 @@ describe("TabBar", () => {
 
     // End drag -> stops repeating
     act(() => {
-      renderedTabs[0]!.dispatchEvent(
-        new Event("dragend", { bubbles: true, cancelable: true }),
-      );
+      dispatchPointerEvent(window, "pointerup", {
+        clientX: 12,
+        clientY: 16,
+      });
     });
     act(() => {
       vi.advanceTimersByTime(500);
@@ -381,8 +550,8 @@ describe("TabBar", () => {
     expect(scrollBySpy).toHaveBeenCalledTimes(2);
   });
 
-  it("verifies draggable is false when tabs.length === 1 or onReorderTab is omitted, and true when tabs.length > 1 with onReorderTab", () => {
-    // 1. Single tab with onReorderTab -> draggable should be false (draggable={false})
+  it("ignores pointer drag when single tab, onReorderTab is omitted, non-primary button, or on close button", () => {
+    // 1. Single tab with onReorderTab -> no drag
     const container1 = renderTabBar({
       tabs: [makeTab("tab-1", "one.md")],
       activeTabId: "tab-1",
@@ -391,9 +560,16 @@ describe("TabBar", () => {
       onReorderTab: () => {},
     });
     const tabItem1 = container1.querySelector<HTMLElement>('[role="tab"]')!;
-    expect(tabItem1.getAttribute("draggable")).toBe("false");
+    act(() => {
+      dispatchPointerEvent(tabItem1, "pointerdown", { clientX: 10, clientY: 10 });
+      dispatchPointerEvent(window, "pointermove", { clientX: 60, clientY: 10 });
+    });
+    expect(tabItem1.classList.contains("is-dragging")).toBe(false);
+    act(() => {
+      dispatchPointerEvent(window, "pointerup", { clientX: 60, clientY: 10 });
+    });
 
-    // 2. Multiple tabs without onReorderTab -> draggable should be false
+    // 2. Multiple tabs without onReorderTab -> no drag
     const container2 = renderTabBar({
       tabs: [makeTab("tab-1", "one.md"), makeTab("tab-2", "two.md")],
       activeTabId: "tab-1",
@@ -401,9 +577,16 @@ describe("TabBar", () => {
       onCloseTab: () => {},
     });
     const tabItem2 = container2.querySelector<HTMLElement>('[role="tab"]')!;
-    expect(tabItem2.getAttribute("draggable")).toBe("false");
+    act(() => {
+      dispatchPointerEvent(tabItem2, "pointerdown", { clientX: 10, clientY: 10 });
+      dispatchPointerEvent(window, "pointermove", { clientX: 60, clientY: 10 });
+    });
+    expect(tabItem2.classList.contains("is-dragging")).toBe(false);
+    act(() => {
+      dispatchPointerEvent(window, "pointerup", { clientX: 60, clientY: 10 });
+    });
 
-    // 3. Multiple tabs with onReorderTab -> draggable should be true
+    // 3. Multiple tabs with onReorderTab, but secondary button or close button -> no drag
     const container3 = renderTabBar({
       tabs: [makeTab("tab-1", "one.md"), makeTab("tab-2", "two.md")],
       activeTabId: "tab-1",
@@ -412,6 +595,26 @@ describe("TabBar", () => {
       onReorderTab: () => {},
     });
     const tabItem3 = container3.querySelector<HTMLElement>('[role="tab"]')!;
-    expect(tabItem3.getAttribute("draggable")).toBe("true");
+    const closeBtn = tabItem3.querySelector<HTMLElement>(".tab-close-btn")!;
+
+    act(() => {
+      dispatchPointerEvent(tabItem3, "pointerdown", {
+        clientX: 10,
+        clientY: 10,
+        button: 2,
+      });
+      dispatchPointerEvent(window, "pointermove", { clientX: 60, clientY: 10 });
+    });
+    expect(tabItem3.classList.contains("is-dragging")).toBe(false);
+
+    act(() => {
+      dispatchPointerEvent(closeBtn, "pointerdown", {
+        clientX: 10,
+        clientY: 10,
+        button: 0,
+      });
+      dispatchPointerEvent(window, "pointermove", { clientX: 60, clientY: 10 });
+    });
+    expect(tabItem3.classList.contains("is-dragging")).toBe(false);
   });
 });

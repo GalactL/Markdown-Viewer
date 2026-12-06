@@ -67,6 +67,8 @@ describe("App startup and tab restoration", () => {
     vi.clearAllMocks();
     localStorage.clear();
     setTauriRuntime(true);
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
   });
 
   afterEach(() => {
@@ -288,5 +290,122 @@ describe("scheduleTauriWindowShow", () => {
     rafCallback?.(16);
     expect(showWindow).toHaveBeenCalledTimes(1);
     await Promise.resolve();
+  });
+});
+
+describe("Narrow-window Outline auto-collapse", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    setTauriRuntime(true);
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    mockInvoke.mockImplementation(async (cmd: string, args?: { path?: string }) => {
+      if (cmd === "get_initial_files") {
+        return ["/path/to/doc.md"];
+      }
+      if (cmd === "read_markdown_file") {
+        return {
+          path: args?.path || "",
+          name: "doc.md",
+          content: "# Heading 1\n\nBody text",
+          dir: "/path/to",
+        };
+      }
+      return null;
+    });
+  });
+
+  afterEach(() => {
+    act(() => {
+      if (activeRoot) {
+        activeRoot.unmount();
+      }
+    });
+    if (activeContainer && activeContainer.parentNode) {
+      activeContainer.parentNode.removeChild(activeContainer);
+    }
+    activeRoot = null;
+    activeContainer = null;
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("auto-collapses OutlineSidebar when matchMedia transitions to (max-width: 768px) and allows manual reopen", async () => {
+    let narrowMatches = false;
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 768px)" ? narrowMatches : false,
+      media: query,
+      onchange: null,
+      addEventListener: (_event: string, cb: (event: MediaQueryListEvent) => void) => {
+        if (query === "(max-width: 768px)") {
+          listeners.add(cb);
+        }
+      },
+      removeEventListener: (_event: string, cb: (event: MediaQueryListEvent) => void) => {
+        listeners.delete(cb);
+      },
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => true,
+    }));
+
+    mount(createElement(App));
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Wide viewport initially -> OutlineSidebar is open
+    expect(activeContainer?.querySelector(".outline-sidebar")).not.toBeNull();
+
+    // Transition to narrow (<= 768px)
+    narrowMatches = true;
+    act(() => {
+      for (const cb of listeners) {
+        cb({ matches: true, media: "(max-width: 768px)" } as MediaQueryListEvent);
+      }
+    });
+
+    expect(activeContainer?.querySelector(".outline-sidebar")).toBeNull();
+
+    // User manually reopens Outline via the Toolbar button
+    const outlineBtn = activeContainer?.querySelector<HTMLButtonElement>(
+      'button[aria-label*="outline" i]',
+    );
+    expect(outlineBtn).not.toBeNull();
+
+    act(() => {
+      outlineBtn!.click();
+    });
+
+    expect(activeContainer?.querySelector(".outline-sidebar")).not.toBeNull();
+  });
+
+  it("starts with OutlineSidebar collapsed when initially mounted at <= 768px", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 768px)",
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => true,
+    }));
+
+    mount(createElement(App));
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(activeContainer?.querySelector(".outline-sidebar")).toBeNull();
   });
 });

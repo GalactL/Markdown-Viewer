@@ -192,7 +192,7 @@ describe("Toolbar 3-mode selector", () => {
       'button[aria-label="Reader mode"]',
     )!;
     const richBtn = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Rich edit mode"]',
+      'button[aria-label="Visual edit mode"]',
     )!;
     const splitBtn = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Split edit mode"]',
@@ -242,7 +242,7 @@ describe("Toolbar 3-mode selector", () => {
     );
 
     const richBtn = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Rich edit mode"]',
+      'button[aria-label="Visual edit mode"]',
     )!;
     expect(richBtn.disabled).toBe(true);
 
@@ -576,10 +576,10 @@ describe("App 3-mode integration (Reader / Rich / Split)", () => {
     expect(container.querySelector(".reader-article")).toBeTruthy();
 
     // Switch to Rich mode via Toolbar
-    clickButton(container, "Rich edit mode");
+    clickButton(container, "Visual edit mode");
     expect(
       container
-        .querySelector('button[aria-label="Rich edit mode"]')
+        .querySelector('button[aria-label="Visual edit mode"]')
         ?.getAttribute("aria-pressed"),
     ).toBe("true");
     expect(container.querySelector(".rich-editor-container")).toBeTruthy();
@@ -631,7 +631,7 @@ describe("App 3-mode integration (Reader / Rich / Split)", () => {
     });
     expect(
       container
-        .querySelector('button[aria-label="Rich edit mode"]')
+        .querySelector('button[aria-label="Visual edit mode"]')
         ?.getAttribute("aria-pressed"),
     ).toBe("true");
 
