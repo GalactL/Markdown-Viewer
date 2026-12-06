@@ -27,26 +27,6 @@ struct CliArgs {
     response_file: Option<PathBuf>,
 }
 
-#[cfg(target_os = "windows")]
-fn detect_os_language() -> String {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetUserDefaultUILanguage() -> u16;
-    }
-    let lang_id = unsafe { GetUserDefaultUILanguage() };
-    // Primary language ID 0x0C = LANG_FRENCH
-    if (lang_id & 0x03FF) == 0x0C {
-        "fr".to_string()
-    } else {
-        "en".to_string()
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn detect_os_language() -> String {
-    "en".to_string()
-}
-
 impl Default for CliArgs {
     fn default() -> Self {
         Self {
@@ -55,7 +35,7 @@ impl Default for CliArgs {
             default_user_dir: String::new(),
             default_all_dir: String::new(),
             default_scope: "current".to_string(),
-            default_language: detect_os_language(),
+            default_language: "en".to_string(),
             response_file: None,
         }
     }
@@ -264,8 +244,8 @@ fn build_html(cfg: &CliArgs) -> String {
   .header {{
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 16px 20px 16px 24px;
+    gap: 16px;
+    padding: 16px 24px;
     background: #0F1F3A;
     border-bottom: 1px solid #1E3356;
     cursor: default;
@@ -311,10 +291,30 @@ fn build_html(cfg: &CliArgs) -> String {
   }}
   .content {{
     flex: 1;
-    padding: 14px 24px 8px;
+    padding: 18px 24px 6px;
     display: flex;
     flex-direction: column;
     justify-content: flex-start;
+  }}
+  .lang-select {{
+    width: 100%;
+    height: 40px;
+    padding: 0 12px;
+    background: #132647;
+    border: 1.5px solid #1E3A5F;
+    border-radius: 8px;
+    color: #F8FAFC;
+    font-size: 13.5px;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    outline: none;
+    cursor: pointer;
+  }}
+  .lang-select:focus {{
+    border-color: #38BDF8;
+  }}
+  .lang-select option {{
+    background: #132647;
+    color: #F8FAFC;
   }}
   .card {{
     background: #132647;
@@ -337,7 +337,9 @@ fn build_html(cfg: &CliArgs) -> String {
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    padding: 14px 16px;
+    min-height: 66px;
+    box-sizing: border-box;
+    padding: 13px 16px;
     background: #132647;
     border: 1.5px solid #1F3A66;
     border-radius: 9px;
@@ -496,23 +498,12 @@ fn build_html(cfg: &CliArgs) -> String {
 
     <!-- Install Page 1: Language -->
     <div id="page-lang" class="content hidden">
-      <div id="lang-title" class="section-title">Choose language</div>
-      <div class="radio-group">
-        <div id="opt-en" class="radio-card" onclick="selectLanguage('en')">
-          <div class="radio-dot"></div>
-          <div>
-            <div class="radio-label">English</div>
-            <div id="lang-en-desc" class="radio-desc">Install and launch Markdown Viewer in English.</div>
-          </div>
-        </div>
-        <div id="opt-fr" class="radio-card" onclick="selectLanguage('fr')">
-          <div class="radio-dot"></div>
-          <div>
-            <div class="radio-label">Fran&#x00e7;ais</div>
-            <div id="lang-fr-desc" class="radio-desc">Installer et lancer Markdown Viewer en fran&#x00e7;ais.</div>
-          </div>
-        </div>
-      </div>
+      <label id="lang-title" class="section-title" for="lang-select">Choose language</label>
+      <select id="lang-select" class="lang-select" onchange="selectLanguage(this.value)">
+        <option value="en">English</option>
+        <option value="fr">Fran&#x00e7;ais</option>
+      </select>
+      <p id="lang-note" class="meta-note">Select the language for setup and Markdown Viewer.</p>
     </div>
 
     <!-- Install Page 2: Scope -->
@@ -584,6 +575,7 @@ fn build_html(cfg: &CliArgs) -> String {
       setupSubtitle: `v${{VERSION}} — Windows Setup`,
       uninstallSubtitle: `v${{VERSION}} — Uninstall`,
       langTitle: "Choose language",
+      langNote: "Select the language for setup and Markdown Viewer.",
       scopeTitle: "Choose installation scope",
       currentLabel: "Current user (Recommended)",
       currentDesc: "Installs for your account only. No administrator rights required.",
@@ -606,6 +598,7 @@ fn build_html(cfg: &CliArgs) -> String {
       setupSubtitle: `v${{VERSION}} — Installation Windows`,
       uninstallSubtitle: `v${{VERSION}} — Désinstallation`,
       langTitle: "Choisir la langue",
+      langNote: "Choisissez la langue de l'installation et de Markdown Viewer.",
       scopeTitle: "Type d'installation",
       currentLabel: "Utilisateur actuel (Recommandé)",
       currentDesc: "Installe uniquement pour votre session. Aucun droit administrateur requis.",
@@ -654,6 +647,7 @@ fn build_html(cfg: &CliArgs) -> String {
     const t = I18N[lang];
     subtitleEl.textContent = MODE === "uninstall" ? t.uninstallSubtitle : t.setupSubtitle;
     document.getElementById("lang-title").textContent = t.langTitle;
+    document.getElementById("lang-note").textContent = t.langNote;
     document.getElementById("scope-title").textContent = t.scopeTitle;
     document.getElementById("scope-current-label").textContent = t.currentLabel;
     document.getElementById("scope-current-desc").textContent = t.currentDesc;
@@ -674,8 +668,7 @@ fn build_html(cfg: &CliArgs) -> String {
 
   function selectLanguage(l) {{
     lang = l === "fr" ? "fr" : "en";
-    document.getElementById("opt-en").classList.toggle("selected", lang === "en");
-    document.getElementById("opt-fr").classList.toggle("selected", lang === "fr");
+    document.getElementById("lang-select").value = lang;
     applyTranslations();
   }}
 
@@ -771,7 +764,7 @@ fn main() {
     let proxy = event_loop.create_proxy();
 
     let win_w = 560.0;
-    let win_h = 420.0;
+    let win_h = 350.0;
 
     let mut builder = WindowBuilder::new()
         .with_title(title)
@@ -799,7 +792,12 @@ fn main() {
 
     apply_dark_titlebar(&window);
 
-    let wv2_data_dir = env::temp_dir().join("mv-installer-wv2");
+    let wv2_data_dir = cfg
+        .response_file
+        .as_ref()
+        .and_then(|p| p.parent())
+        .map(|dir| dir.join("wv2-data"))
+        .unwrap_or_else(|| env::temp_dir().join("mv-installer-wv2"));
     let mut web_context = WebContext::new(Some(wv2_data_dir));
     let html = build_html(&cfg);
 

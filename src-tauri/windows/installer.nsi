@@ -1164,6 +1164,7 @@ FunctionEnd
   StrCpy $GuiScope ""
   StrCpy $GuiDir ""
   StrCpy $GuiLanguage ""
+  ClearErrors
   FileOpen $1 "$Webview2TempDir\response.txt" r
   ${If} $1 != ""
     ${Do}
@@ -1213,8 +1214,10 @@ Function ${UNPREFIX}StyleGUIInit
       File "/oname=$Webview2TempDir\installer-gui.exe" "${INSTALLER_GUI_EXE}"
       !if "${UNPREFIX}" == "un."
         StrCpy $8 ""
+        ClearErrors
         FileOpen $1 "$LOCALAPPDATA\${BUNDLEID}\install-language.txt" r
         ${If} $1 == ""
+          ClearErrors
           FileOpen $1 "$APPDATA\${BUNDLEID}\install-language.txt" r
         ${EndIf}
         ${If} $1 != ""
@@ -1222,6 +1225,7 @@ Function ${UNPREFIX}StyleGUIInit
           FileClose $1
           !insertmacro TRIM_NEWLINE $8
         ${EndIf}
+        ClearErrors
         ${If} $8 == "en"
         ${OrIf} $8 == "fr"
           ExecWait '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --language "$8" --response-file "$Webview2TempDir\response.txt"' $GuiExitCode
