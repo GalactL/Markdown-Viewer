@@ -526,17 +526,13 @@ fn build_html(cfg: &CliArgs) -> String {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 10px 14px;
-    background: #132647;
-    border: 1px solid #1F3A66;
-    border-radius: 8px;
+    padding: 4px 0;
     font-size: 13px;
     color: #E2E8F0;
     cursor: pointer;
   }}
   .checkbox-item:hover {{
-    border-color: #2B4F82;
-    background: #162E57;
+    color: #F8FAFC;
   }}
   .checkbox-item input[type="checkbox"] {{
     width: 15px;
