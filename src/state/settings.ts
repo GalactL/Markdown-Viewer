@@ -1,5 +1,14 @@
 export type ThemeSetting = "light" | "dark" | "system";
-export type LanguageSetting = "system" | "en" | "fr";
+export type LanguageSetting =
+  | "system"
+  | "en"
+  | "fr"
+  | "de"
+  | "es"
+  | "pl"
+  | "it"
+  | "pt"
+  | "nl";
 export type FontFamilySetting = "sans" | "serif" | "mono";
 export type MaxWidthSetting = "720px" | "900px" | "100%";
 export type DefaultModeSetting = "reader" | "split";
@@ -50,7 +59,17 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 const VALID_THEMES: ReadonlySet<string> = new Set(["light", "dark", "system"]);
-const VALID_LANGUAGES: ReadonlySet<string> = new Set(["system", "en", "fr"]);
+const VALID_LANGUAGES: ReadonlySet<string> = new Set([
+  "system",
+  "en",
+  "fr",
+  "de",
+  "es",
+  "pl",
+  "it",
+  "pt",
+  "nl",
+]);
 const VALID_FONT_FAMILIES: ReadonlySet<string> = new Set([
   "sans",
   "serif",

@@ -19,7 +19,11 @@ import {
   type TabSizeSetting,
   type ThemeSetting,
 } from "../state/settings.ts";
-import { getTranslations, type ResolvedLanguage } from "../i18n/translations.ts";
+import {
+  getTranslations,
+  resolveLanguage,
+  type ResolvedLanguage,
+} from "../i18n/translations.ts";
 
 export interface SettingsModalProps {
   isOpen: boolean;
@@ -146,7 +150,7 @@ export function SettingsModal({
   const titleId = `${idPrefix}-settings-title`;
   const [activeTab, setActiveTab] = useState<SettingsTabId>("appearance");
   const resolvedLang: ResolvedLanguage =
-    language ?? (settings.language === "fr" ? "fr" : "en");
+    language ?? resolveLanguage(settings.language);
   const t = getTranslations(resolvedLang).settings;
 
   const settingsTabs: readonly SettingsTabDef[] = SETTINGS_TAB_IDS.map((id) => ({
@@ -175,6 +179,12 @@ export function SettingsModal({
     { value: "system", label: t.languageOptions.system },
     { value: "en", label: t.languageOptions.en },
     { value: "fr", label: t.languageOptions.fr },
+    { value: "de", label: t.languageOptions.de },
+    { value: "es", label: t.languageOptions.es },
+    { value: "pl", label: t.languageOptions.pl },
+    { value: "it", label: t.languageOptions.it },
+    { value: "pt", label: t.languageOptions.pt },
+    { value: "nl", label: t.languageOptions.nl },
   ];
 
   useEffect(() => {
@@ -447,20 +457,32 @@ export function SettingsModal({
             <>
               <div className="settings-row">
                 <div className="settings-row-info">
-                  <span
+                  <label
                     id={`${idPrefix}-language-label`}
+                    htmlFor={`${idPrefix}-language`}
                     className="settings-row-label"
                   >
                     {t.language}
-                  </span>
+                  </label>
                   <span className="settings-row-hint">{t.languageHint}</span>
                 </div>
-                <SegmentedControl
-                  labelledBy={`${idPrefix}-language-label`}
+                <select
+                  id={`${idPrefix}-language`}
+                  className="settings-select"
+                  aria-labelledby={`${idPrefix}-language-label`}
                   value={settings.language}
-                  options={languageOptions}
-                  onChange={(nextLanguage) => update({ language: nextLanguage })}
-                />
+                  onChange={(event) =>
+                    update({
+                      language: event.target.value as LanguageSetting,
+                    })
+                  }
+                >
+                  {languageOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="settings-row">
