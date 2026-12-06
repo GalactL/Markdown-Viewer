@@ -5,6 +5,8 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process;
+use std::thread;
+use std::time::Duration;
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
@@ -25,6 +27,8 @@ struct CliArgs {
     default_scope: String,
     default_language: String,
     response_file: Option<PathBuf>,
+    progress_file: Option<PathBuf>,
+    parent_pid: Option<u32>,
 }
 
 impl Default for CliArgs {
@@ -37,6 +41,8 @@ impl Default for CliArgs {
             default_scope: "current".to_string(),
             default_language: "en".to_string(),
             response_file: None,
+            progress_file: None,
+            parent_pid: None,
         }
     }
 }
@@ -86,6 +92,20 @@ fn parse_args() -> CliArgs {
                     cfg.response_file = Some(PathBuf::from(v));
                 }
             }
+            "--progress-file" => {
+                if let Some(v) = args.next() {
+                    cfg.progress_file = Some(PathBuf::from(v));
+                }
+            }
+            "--parent-pid" => {
+                if let Some(v) = args.next() {
+                    if let Ok(pid) = v.parse::<u32>() {
+                        if pid > 0 {
+                            cfg.parent_pid = Some(pid);
+                        }
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -133,16 +153,16 @@ fn apply_dark_titlebar(window: &tao::window::Window) {
     unsafe {
         let _ = DwmSetWindowAttribute(hwnd, 20, &enable, std::mem::size_of::<i32>() as u32);
         let _ = DwmSetWindowAttribute(hwnd, 19, &enable, std::mem::size_of::<i32>() as u32);
-        // DWMWA_CAPTION_COLOR (35): #0F1F3A in COLORREF (0x00BBGGRR)
-        let caption_color: i32 = 0x003A_1F0F;
+        // DWMWA_CAPTION_COLOR (35): #0D1117 in COLORREF (0x00BBGGRR)
+        let caption_color: i32 = 0x0017_110D;
         let _ = DwmSetWindowAttribute(
             hwnd,
             35,
             &caption_color,
             std::mem::size_of::<i32>() as u32,
         );
-        // DWMWA_BORDER_COLOR (34): #1E3A5F in COLORREF (0x005F3A1E)
-        let border_color: i32 = 0x005F_3A1E;
+        // DWMWA_BORDER_COLOR (34): #292E36 in COLORREF (0x00BBGGRR)
+        let border_color: i32 = 0x0036_2E29;
         let _ = DwmSetWindowAttribute(
             hwnd,
             34,
@@ -162,6 +182,40 @@ fn apply_dark_titlebar(window: &tao::window::Window) {
 
 #[cfg(not(target_os = "windows"))]
 fn apply_dark_titlebar(_window: &tao::window::Window) {}
+
+#[cfg(target_os = "windows")]
+fn is_parent_exited(parent_pid: u32) -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(
+            dw_desired_access: u32,
+            b_inherit_handle: i32,
+            dw_process_id: u32,
+        ) -> isize;
+        fn WaitForSingleObject(h_handle: isize, dw_milliseconds: u32) -> u32;
+        fn CloseHandle(h_object: isize) -> i32;
+        fn GetLastError() -> u32;
+    }
+
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    const WAIT_OBJECT_0: u32 = 0;
+    const ERROR_INVALID_PARAMETER: u32 = 87;
+
+    unsafe {
+        let handle = OpenProcess(SYNCHRONIZE, 0, parent_pid);
+        if handle == 0 {
+            return GetLastError() == ERROR_INVALID_PARAMETER;
+        }
+        let wait = WaitForSingleObject(handle, 0);
+        let _ = CloseHandle(handle);
+        wait == WAIT_OBJECT_0
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_parent_exited(_parent_pid: u32) -> bool {
+    false
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "type")]
@@ -190,6 +244,8 @@ enum IpcMessage {
 #[derive(Debug)]
 enum UserEvent {
     Ipc(String),
+    Progress(u8, String),
+    ProgressDone,
 }
 
 fn write_response(
@@ -213,7 +269,15 @@ fn write_response(
             if startmenu_shortcut { "1" } else { "0" },
             if run_app { "1" } else { "0" }
         );
-        let _ = fs::write(p, content);
+        let tmp = p.with_extension("tmp");
+        if fs::write(&tmp, &content).is_ok() {
+            if fs::rename(&tmp, p).is_err() {
+                let _ = fs::write(p, &content);
+                let _ = fs::remove_file(&tmp);
+            }
+        } else {
+            let _ = fs::write(p, &content);
+        }
     }
 }
 
@@ -247,8 +311,8 @@ fn build_html(cfg: &CliArgs) -> String {
     padding: 0;
     width: 100%;
     height: 100%;
-    background: #0B1528;
-    color: #F8FAFC;
+    background: #0D1117;
+    color: #E6EDF3;
     font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     overflow: hidden;
   }}
@@ -256,16 +320,16 @@ fn build_html(cfg: &CliArgs) -> String {
     display: flex;
     flex-direction: column;
     height: 100vh;
-    background: #0B1528;
-    border: 1px solid #1E3A5F;
+    background: #0D1117;
+    border: 1px solid rgba(240, 246, 252, 0.12);
   }}
   .header {{
     display: flex;
     align-items: center;
-    gap: 16px;
-    padding: 16px 24px;
-    background: #0F1F3A;
-    border-bottom: 1px solid #1E3356;
+    gap: 12px;
+    padding: 14px 22px;
+    background: transparent;
+    border-bottom: 1px solid rgba(240, 246, 252, 0.08);
     cursor: default;
   }}
   .header-close {{
@@ -277,8 +341,8 @@ fn build_html(cfg: &CliArgs) -> String {
     border-radius: 6px;
     background: transparent;
     border: none;
-    color: #94A3B8;
-    font-size: 18px;
+    color: #8B949E;
+    font-size: 16px;
     line-height: 1;
     display: flex;
     align-items: center;
@@ -286,30 +350,30 @@ fn build_html(cfg: &CliArgs) -> String {
     cursor: pointer;
   }}
   .header-close:hover {{
-    background: #1B335C;
-    color: #F8FAFC;
+    background: rgba(240, 246, 252, 0.08);
+    color: #E6EDF3;
   }}
   .header img {{
-    width: 48px;
-    height: 48px;
-    border-radius: 10px;
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
     flex-shrink: 0;
   }}
   .header-text h1 {{
     margin: 0;
-    font-size: 19px;
-    font-weight: 700;
+    font-size: 16px;
+    font-weight: 600;
     letter-spacing: -0.01em;
-    color: #F8FAFC;
+    color: #E6EDF3;
   }}
   .header-text p {{
-    margin: 3px 0 0;
-    font-size: 12.5px;
-    color: #94A3B8;
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: #8B949E;
   }}
   .content {{
     flex: 1;
-    padding: 18px 24px 6px;
+    padding: 18px 22px 6px;
     display: flex;
     flex-direction: column;
     justify-content: flex-start;
@@ -321,35 +385,35 @@ fn build_html(cfg: &CliArgs) -> String {
   }}
   .dropdown-trigger {{
     width: 100%;
-    height: 40px;
-    padding: 0 14px;
+    height: 36px;
+    padding: 0 12px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: #132647;
-    border: 1.5px solid #1E3A5F;
-    border-radius: 8px;
-    color: #F8FAFC;
-    font-size: 13.5px;
+    background: #161B22;
+    border: 1px solid rgba(240, 246, 252, 0.1);
+    border-radius: 6px;
+    color: #E6EDF3;
+    font-size: 13px;
     font-weight: 500;
     font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     cursor: pointer;
     transition: border-color 0.15s ease, background 0.15s ease;
   }}
   .dropdown-trigger:hover {{
-    background: #162E57;
-    border-color: #2B4F82;
+    background: #1C2128;
+    border-color: rgba(240, 246, 252, 0.2);
   }}
   .dropdown.is-open .dropdown-trigger,
   .dropdown-trigger.open {{
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
-    border-color: #38BDF8;
-    border-bottom-color: #1E3A5F;
+    border-color: #2F81F7;
+    border-bottom-color: rgba(240, 246, 252, 0.1);
   }}
   .dropdown-trigger:focus {{
     outline: none;
-    border-color: #38BDF8;
+    border-color: #2F81F7;
   }}
   .dropdown-chevron {{
     flex-shrink: 0;
@@ -366,12 +430,12 @@ fn build_html(cfg: &CliArgs) -> String {
     width: 100%;
     max-height: 210px;
     overflow-y: auto;
-    background: #132647;
-    border: 1.5px solid #38BDF8;
+    background: #161B22;
+    border: 1px solid #2F81F7;
     border-top: none;
-    border-radius: 0 0 8px 8px;
+    border-radius: 0 0 6px 6px;
     padding: 4px;
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
     z-index: 20;
     display: flex;
     flex-direction: column;
@@ -379,14 +443,14 @@ fn build_html(cfg: &CliArgs) -> String {
   }}
   .dropdown-option {{
     width: 100%;
-    height: 34px;
+    height: 32px;
     flex-shrink: 0;
     padding: 0 10px;
-    border-radius: 6px;
+    border-radius: 5px;
     background: transparent;
     border: none;
-    color: #CBD5E1;
-    font-size: 13.5px;
+    color: #8B949E;
+    font-size: 13px;
     font-weight: 500;
     font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     display: flex;
@@ -397,100 +461,94 @@ fn build_html(cfg: &CliArgs) -> String {
     transition: background 0.12s ease, color 0.12s ease;
   }}
   .dropdown-option:hover {{
-    background: rgba(56, 189, 248, 0.16);
-    color: #F8FAFC;
+    background: rgba(47, 129, 247, 0.12);
+    color: #E6EDF3;
   }}
   .dropdown-option.active {{
-    color: #38BDF8;
+    color: #2F81F7;
     font-weight: 600;
   }}
   .dropdown-check {{
     opacity: 0;
     font-size: 13px;
-    color: #38BDF8;
+    color: #2F81F7;
   }}
   .dropdown-option.active .dropdown-check {{
     opacity: 1;
   }}
-  .card {{
-    background: #132647;
-    border: 1px solid #1F3A66;
-    border-radius: 10px;
-    padding: 16px 18px;
-  }}
   .section-title {{
     margin: 0 0 10px;
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 600;
-    color: #CBD5E1;
+    color: #E6EDF3;
   }}
   .radio-group {{
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
   }}
   .radio-card {{
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    min-height: 66px;
+    min-height: 58px;
     box-sizing: border-box;
-    padding: 13px 16px;
-    background: #132647;
-    border: 1.5px solid #1F3A66;
-    border-radius: 9px;
+    padding: 11px 14px;
+    background: transparent;
+    border: 1px solid rgba(240, 246, 252, 0.1);
+    border-radius: 7px;
     cursor: pointer;
     transition: border-color 0.15s ease, background 0.15s ease;
   }}
   .radio-card:hover {{
-    border-color: #38BDF8;
-    background: #162E57;
+    border-color: rgba(240, 246, 252, 0.2);
+    background: rgba(240, 246, 252, 0.03);
   }}
   .radio-card.selected {{
-    border-color: #38BDF8;
-    background: #16305A;
+    border-color: #2F81F7;
+    background: rgba(47, 129, 247, 0.08);
   }}
   .radio-dot {{
-    width: 18px;
-    height: 18px;
-    margin-top: 1px;
+    width: 15px;
+    height: 15px;
+    margin-top: 2px;
     border-radius: 50%;
-    border: 2px solid #476599;
+    border: 1.5px solid rgba(240, 246, 252, 0.28);
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
   }}
   .radio-card.selected .radio-dot {{
-    border-color: #38BDF8;
-    background: #38BDF8;
+    border-color: #2F81F7;
+    background: #2F81F7;
   }}
   .radio-dot::after {{
     content: "";
-    width: 7px;
-    height: 7px;
+    width: 5px;
+    height: 5px;
     border-radius: 50%;
-    background: #0B1528;
+    background: #FFFFFF;
     opacity: 0;
   }}
   .radio-card.selected .radio-dot::after {{
     opacity: 1;
   }}
   .radio-label {{
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 600;
-    color: #F8FAFC;
+    color: #E6EDF3;
   }}
   .radio-desc {{
     margin-top: 2px;
     font-size: 12px;
-    color: #94A3B8;
+    color: #8B949E;
   }}
   .field-label {{
     display: block;
     margin-bottom: 8px;
     font-size: 12.5px;
-    color: #94A3B8;
+    color: #8B949E;
     font-weight: 500;
   }}
   .path-row {{
@@ -500,33 +558,34 @@ fn build_html(cfg: &CliArgs) -> String {
   }}
   .path-input {{
     flex: 1;
-    height: 36px;
-    padding: 0 12px;
-    background: #0B1528;
-    border: 1px solid #264475;
-    border-radius: 7px;
-    color: #F8FAFC;
+    height: 32px;
+    padding: 0 11px;
+    background: #161B22;
+    border: 1px solid rgba(240, 246, 252, 0.1);
+    border-radius: 6px;
+    color: #E6EDF3;
     font-size: 12.5px;
     font-family: "Segoe UI", system-ui, sans-serif;
     outline: none;
     user-select: text;
     -webkit-user-select: text;
+    transition: border-color 0.15s ease;
+  }}
+  .path-input:hover {{
+    border-color: rgba(240, 246, 252, 0.2);
   }}
   .path-input:focus {{
-    border-color: #38BDF8;
-  }}
-  .path-input[readonly] {{
-    color: #E2E8F0;
+    border-color: #2F81F7;
   }}
   .meta-note {{
     margin: 10px 0 0;
     font-size: 12px;
-    color: #94A3B8;
+    color: #8B949E;
   }}
   .checkbox-list {{
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
   }}
   .checkbox-item {{
     display: flex;
@@ -534,27 +593,63 @@ fn build_html(cfg: &CliArgs) -> String {
     gap: 10px;
     padding: 4px 0;
     font-size: 13px;
-    color: #E2E8F0;
+    color: #E6EDF3;
     cursor: pointer;
   }}
   .checkbox-item:hover {{
-    color: #F8FAFC;
+    color: #FFFFFF;
   }}
   .checkbox-item input[type="checkbox"] {{
     width: 15px;
     height: 15px;
     margin: 0;
-    accent-color: #38BDF8;
+    accent-color: #2F81F7;
     cursor: pointer;
   }}
   .uninstall-heading {{
-    margin: 0 0 12px;
-    font-size: 16px;
-    font-weight: 700;
-    color: #F8FAFC;
+    margin: 0 0 8px;
+    font-size: 15px;
+    font-weight: 600;
+    color: #E6EDF3;
+  }}
+  .progress-wrap {{
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 32px;
+  }}
+  .progress-header {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }}
+  .progress-label {{
+    font-size: 13px;
+    font-weight: 500;
+    color: #E6EDF3;
+  }}
+  .progress-pct {{
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: #8B949E;
+  }}
+  .progress-track {{
+    width: 100%;
+    height: 4px;
+    background: rgba(240, 246, 252, 0.1);
+    border-radius: 999px;
+    overflow: hidden;
+  }}
+  .progress-fill {{
+    width: 0%;
+    height: 100%;
+    background: #2F81F7;
+    border-radius: 999px;
+    transition: width 0.2s ease;
   }}
   .footer {{
-    padding: 12px 24px 18px;
+    padding: 12px 22px 18px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -563,52 +658,52 @@ fn build_html(cfg: &CliArgs) -> String {
   .footer-right {{
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     margin-left: auto;
   }}
   button {{
-    height: 34px;
-    padding: 0 18px;
-    border-radius: 7px;
-    font-size: 13px;
-    font-weight: 600;
+    height: 32px;
+    padding: 0 15px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 500;
     font-family: inherit;
     cursor: pointer;
     border: 1px solid transparent;
     transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
   }}
   .btn-secondary {{
-    background: #132647;
-    border-color: #264475;
-    color: #E2E8F0;
+    background: #161B22;
+    border-color: rgba(240, 246, 252, 0.1);
+    color: #E6EDF3;
   }}
   .btn-secondary:hover {{
-    background: #19325C;
-    border-color: #3B5F99;
+    background: #1C2128;
+    border-color: rgba(240, 246, 252, 0.2);
   }}
   .btn-primary {{
-    background: #38BDF8;
-    color: #071324;
+    background: #2F81F7;
+    color: #FFFFFF;
   }}
   .btn-primary:hover {{
-    background: #56CCF9;
+    background: #388BFD;
   }}
   .btn-danger {{
-    background: #EF4444;
+    background: #DA3633;
     color: #FFFFFF;
   }}
   .btn-danger:hover {{
-    background: #F87171;
+    background: #E5534B;
   }}
   .btn-danger-muted {{
-    background: rgba(239, 68, 68, 0.14);
-    border: 1px solid rgba(239, 68, 68, 0.35);
-    color: #FCA5A5;
+    background: rgba(248, 81, 73, 0.12);
+    border: 1px solid rgba(248, 81, 73, 0.3);
+    color: #F85149;
   }}
   .btn-danger-muted:hover {{
-    background: rgba(239, 68, 68, 0.24);
-    border-color: rgba(239, 68, 68, 0.55);
-    color: #FEE2E2;
+    background: rgba(248, 81, 73, 0.2);
+    border-color: rgba(248, 81, 73, 0.45);
+    color: #FF7B72;
   }}
   .hidden {{
     display: none !important;
@@ -616,7 +711,7 @@ fn build_html(cfg: &CliArgs) -> String {
   .confirm-backdrop {{
     position: fixed;
     inset: 0;
-    background: rgba(5, 10, 20, 0.72);
+    background: rgba(1, 4, 9, 0.72);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -626,23 +721,23 @@ fn build_html(cfg: &CliArgs) -> String {
   .confirm-card {{
     width: 100%;
     max-width: 360px;
-    background: #0F1F3A;
-    border: 1px solid #1E3A5F;
-    border-radius: 10px;
+    background: #161B22;
+    border: 1px solid rgba(240, 246, 252, 0.12);
+    border-radius: 8px;
     padding: 18px 20px;
-    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6);
   }}
   .confirm-title {{
     margin: 0 0 6px;
-    font-size: 15.5px;
-    font-weight: 700;
-    color: #F8FAFC;
+    font-size: 15px;
+    font-weight: 600;
+    color: #E6EDF3;
   }}
   .confirm-body {{
     margin: 0 0 16px;
     font-size: 13px;
     line-height: 1.45;
-    color: #CBD5E1;
+    color: #8B949E;
   }}
   .confirm-actions {{
     display: flex;
@@ -668,7 +763,7 @@ fn build_html(cfg: &CliArgs) -> String {
       <div id="lang-dropdown" class="dropdown">
         <button id="lang-trigger" type="button" class="dropdown-trigger" aria-haspopup="listbox" aria-expanded="false" onclick="toggleLangMenu(event)">
           <span id="lang-trigger-label">English</span>
-          <svg class="dropdown-chevron" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          <svg class="dropdown-chevron" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8B949E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
         </button>
         <div id="lang-menu" class="dropdown-menu hidden" role="listbox">
           <button id="lang-opt-en" type="button" class="dropdown-option" role="option" onclick="chooseLanguage('en')">
@@ -731,14 +826,12 @@ fn build_html(cfg: &CliArgs) -> String {
 
     <!-- Install Page 3: Location -->
     <div id="page-dir" class="content hidden">
-      <div class="card">
-        <label id="dir-label" class="field-label" for="install-dir">Install Location</label>
-        <div class="path-row">
-          <input id="install-dir" class="path-input" type="text" spellcheck="false" />
-          <button id="btn-browse" class="btn-secondary" type="button" onclick="browseDir()">Browse...</button>
-        </div>
-        <p class="meta-note" id="scope-summary"></p>
+      <label id="dir-label" class="field-label" for="install-dir">Install Location</label>
+      <div class="path-row">
+        <input id="install-dir" class="path-input" type="text" spellcheck="false" />
+        <button id="btn-browse" class="btn-secondary" type="button" onclick="browseDir()">Browse...</button>
       </div>
+      <p class="meta-note" id="scope-summary"></p>
     </div>
 
     <!-- Install Page 4: Shortcuts & Launch -->
@@ -762,15 +855,24 @@ fn build_html(cfg: &CliArgs) -> String {
 
     <!-- Uninstall Page -->
     <div id="page-uninstall" class="content hidden">
-      <div class="card">
-        <div id="uninstall-heading" class="uninstall-heading">Uninstall Markdown Viewer?</div>
-        <label id="uninstall-label" class="field-label" for="uninstall-dir">Installed location:</label>
-        <input id="uninstall-dir" class="path-input" type="text" readonly />
-        <p id="uninstall-status" class="meta-note">Status: Ready to remove application files and shortcuts.</p>
+      <div id="uninstall-heading" class="uninstall-heading">Uninstall Markdown Viewer?</div>
+      <p id="uninstall-status" class="meta-note">Status: Ready to remove application files and shortcuts.</p>
+    </div>
+
+    <!-- Progress Page -->
+    <div id="page-progress" class="content hidden">
+      <div class="progress-wrap">
+        <div class="progress-header">
+          <span id="progress-label" class="progress-label"></span>
+          <span id="progress-pct" class="progress-pct">0%</span>
+        </div>
+        <div id="progress-track" class="progress-track">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
       </div>
     </div>
 
-    <div class="footer">
+    <div id="footer" class="footer">
       <button id="btn-back" class="btn-secondary hidden" type="button" onclick="goBack()">&lt; Back</button>
       <div class="footer-right">
         <button id="btn-cancel" class="btn-secondary" type="button" onclick="requestCancel()">Cancel</button>
@@ -835,7 +937,6 @@ fn build_html(cfg: &CliArgs) -> String {
       scopeSummaryCurrent: "Scope: Current user (Recommended)",
       scopeSummaryAll: "Scope: All users (Administrator)",
       uninstallHeading: "Uninstall Markdown Viewer?",
-      uninstallLabel: "Installed location:",
       uninstallStatus: "Status: Ready to remove application files and shortcuts.",
       back: "< Back",
       cancel: "Cancel",
@@ -847,7 +948,17 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallTitle: "Cancel uninstall?",
       cancelUninstallBody: "Are you sure you want to cancel?",
       confirmContinue: "Continue",
-      confirmYesCancel: "Yes, quit"
+      confirmYesCancel: "Yes, quit",
+      progressStages: {{
+        preparing: "Preparing installation...",
+        extracting: "Extracting files...",
+        shortcuts: "Creating shortcuts...",
+        finalizing: "Finalizing installation...",
+        closingApp: "Closing Markdown Viewer...",
+        removingFiles: "Removing application files...",
+        removingShortcuts: "Removing shortcuts...",
+        done: "Done"
+      }}
     }},
     fr: {{
       setupSubtitle: `v${{VERSION}} — Installation Windows`,
@@ -868,7 +979,6 @@ fn build_html(cfg: &CliArgs) -> String {
       scopeSummaryCurrent: "Portée : Utilisateur actuel (Recommandé)",
       scopeSummaryAll: "Portée : Tous les utilisateurs (Administrateur)",
       uninstallHeading: "Désinstaller Markdown Viewer ?",
-      uninstallLabel: "Emplacement installé :",
       uninstallStatus: "Statut : Prêt à supprimer l'application et les raccourcis.",
       back: "< Retour",
       cancel: "Annuler",
@@ -880,7 +990,17 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallTitle: "Annuler la désinstallation ?",
       cancelUninstallBody: "Êtes-vous sûr de vouloir annuler ?",
       confirmContinue: "Continuer",
-      confirmYesCancel: "Oui, quitter"
+      confirmYesCancel: "Oui, quitter",
+      progressStages: {{
+        preparing: "Préparation de l'installation...",
+        extracting: "Extraction des fichiers...",
+        shortcuts: "Création des raccourcis...",
+        finalizing: "Finalisation de l'installation...",
+        closingApp: "Fermeture de Markdown Viewer...",
+        removingFiles: "Suppression des fichiers...",
+        removingShortcuts: "Suppression des raccourcis...",
+        done: "Terminé"
+      }}
     }},
     de: {{
       setupSubtitle: `v${{VERSION}} — Windows-Installation`,
@@ -901,7 +1021,6 @@ fn build_html(cfg: &CliArgs) -> String {
       scopeSummaryCurrent: "Bereich: Aktueller Benutzer (Empfohlen)",
       scopeSummaryAll: "Bereich: Alle Benutzer (Administrator)",
       uninstallHeading: "Markdown Viewer deinstallieren?",
-      uninstallLabel: "Installationsort:",
       uninstallStatus: "Status: Bereit zum Entfernen von Anwendungsdateien und Verknüpfungen.",
       back: "< Zurück",
       cancel: "Abbrechen",
@@ -913,7 +1032,17 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallTitle: "Deinstallation abbrechen?",
       cancelUninstallBody: "Möchten Sie wirklich abbrechen?",
       confirmContinue: "Fortfahren",
-      confirmYesCancel: "Ja, beenden"
+      confirmYesCancel: "Ja, beenden",
+      progressStages: {{
+        preparing: "Installation wird vorbereitet...",
+        extracting: "Dateien werden entpackt...",
+        shortcuts: "Verknüpfungen werden erstellt...",
+        finalizing: "Installation wird abgeschlossen...",
+        closingApp: "Markdown Viewer wird geschlossen...",
+        removingFiles: "Anwendungsdateien werden entfernt...",
+        removingShortcuts: "Verknüpfungen werden entfernt...",
+        done: "Fertig"
+      }}
     }},
     es: {{
       setupSubtitle: `v${{VERSION}} — Instalación para Windows`,
@@ -934,7 +1063,6 @@ fn build_html(cfg: &CliArgs) -> String {
       scopeSummaryCurrent: "Ámbito: Usuario actual (Recomendado)",
       scopeSummaryAll: "Ámbito: Todos los usuarios (Administrador)",
       uninstallHeading: "¿Desinstalar Markdown Viewer?",
-      uninstallLabel: "Ubicación instalada:",
       uninstallStatus: "Estado: Listo para eliminar los archivos de la aplicación y los accesos directos.",
       back: "< Atrás",
       cancel: "Cancelar",
@@ -946,7 +1074,17 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallTitle: "¿Cancelar la desinstalación?",
       cancelUninstallBody: "¿Seguro que desea cancelar?",
       confirmContinue: "Continuar",
-      confirmYesCancel: "Sí, salir"
+      confirmYesCancel: "Sí, salir",
+      progressStages: {{
+        preparing: "Preparando la instalación...",
+        extracting: "Extrayendo archivos...",
+        shortcuts: "Creando accesos directos...",
+        finalizing: "Finalizando la instalación...",
+        closingApp: "Cerrando Markdown Viewer...",
+        removingFiles: "Eliminando archivos de la aplicación...",
+        removingShortcuts: "Eliminando accesos directos...",
+        done: "Listo"
+      }}
     }},
     pl: {{
       setupSubtitle: `v${{VERSION}} — Instalacja Windows`,
@@ -967,7 +1105,6 @@ fn build_html(cfg: &CliArgs) -> String {
       scopeSummaryCurrent: "Zakres: Bieżący użytkownik (Zalecane)",
       scopeSummaryAll: "Zakres: Wszyscy użytkownicy (Administrator)",
       uninstallHeading: "Odinstalować Markdown Viewer?",
-      uninstallLabel: "Lokalizacja instalacji:",
       uninstallStatus: "Status: Gotowy do usunięcia plików aplikacji i skrótów.",
       back: "< Wstecz",
       cancel: "Anuluj",
@@ -979,7 +1116,17 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallTitle: "Anulować odinstalowywanie?",
       cancelUninstallBody: "Czy na pewno chcesz anulować?",
       confirmContinue: "Kontynuuj",
-      confirmYesCancel: "Tak, zakończ"
+      confirmYesCancel: "Tak, zakończ",
+      progressStages: {{
+        preparing: "Przygotowywanie instalacji...",
+        extracting: "Wypakowywanie plików...",
+        shortcuts: "Tworzenie skrótów...",
+        finalizing: "Kończenie instalacji...",
+        closingApp: "Zamykanie Markdown Viewer...",
+        removingFiles: "Usuwanie plików aplikacji...",
+        removingShortcuts: "Usuwanie skrótów...",
+        done: "Gotowe"
+      }}
     }},
     it: {{
       setupSubtitle: `v${{VERSION}} — Installazione Windows`,
@@ -1000,7 +1147,6 @@ fn build_html(cfg: &CliArgs) -> String {
       scopeSummaryCurrent: "Ambito: Utente corrente (Consigliato)",
       scopeSummaryAll: "Ambito: Tutti gli utenti (Amministratore)",
       uninstallHeading: "Disinstallare Markdown Viewer?",
-      uninstallLabel: "Percorso di installazione:",
       uninstallStatus: "Stato: Pronto a rimuovere i file dell'applicazione e i collegamenti.",
       back: "< Indietro",
       cancel: "Annulla",
@@ -1012,7 +1158,17 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallTitle: "Annullare la disinstallazione?",
       cancelUninstallBody: "Vuoi davvero annullare?",
       confirmContinue: "Continua",
-      confirmYesCancel: "Sì, esci"
+      confirmYesCancel: "Sì, esci",
+      progressStages: {{
+        preparing: "Preparazione dell'installazione...",
+        extracting: "Estrazione dei file...",
+        shortcuts: "Creazione dei collegamenti...",
+        finalizing: "Completamento dell'installazione...",
+        closingApp: "Chiusura di Markdown Viewer...",
+        removingFiles: "Rimozione dei file dell'applicazione...",
+        removingShortcuts: "Rimozione dei collegamenti...",
+        done: "Completato"
+      }}
     }},
     pt: {{
       setupSubtitle: `v${{VERSION}} — Instalação no Windows`,
@@ -1033,7 +1189,6 @@ fn build_html(cfg: &CliArgs) -> String {
       scopeSummaryCurrent: "Âmbito: Utilizador atual (Recomendado)",
       scopeSummaryAll: "Âmbito: Todos os utilizadores (Administrador)",
       uninstallHeading: "Desinstalar o Markdown Viewer?",
-      uninstallLabel: "Local de instalação:",
       uninstallStatus: "Estado: Pronto para remover os ficheiros da aplicação e os atalhos.",
       back: "< Anterior",
       cancel: "Cancelar",
@@ -1045,7 +1200,17 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallTitle: "Cancelar desinstalação?",
       cancelUninstallBody: "Tem a certeza de que pretende cancelar?",
       confirmContinue: "Continuar",
-      confirmYesCancel: "Sim, sair"
+      confirmYesCancel: "Sim, sair",
+      progressStages: {{
+        preparing: "A preparar a instalação...",
+        extracting: "A extrair ficheiros...",
+        shortcuts: "A criar atalhos...",
+        finalizing: "A concluir a instalação...",
+        closingApp: "A fechar o Markdown Viewer...",
+        removingFiles: "A remover ficheiros da aplicação...",
+        removingShortcuts: "A remover atalhos...",
+        done: "Concluído"
+      }}
     }},
     nl: {{
       setupSubtitle: `v${{VERSION}} — Windows-installatie`,
@@ -1066,7 +1231,6 @@ fn build_html(cfg: &CliArgs) -> String {
       scopeSummaryCurrent: "Bereik: Huidige gebruiker (Aanbevolen)",
       scopeSummaryAll: "Bereik: Alle gebruikers (Administrator)",
       uninstallHeading: "Markdown Viewer verwijderen?",
-      uninstallLabel: "Installatielocatie:",
       uninstallStatus: "Status: Gereed om toepassingsbestanden en snelkoppelingen te verwijderen.",
       back: "< Vorige",
       cancel: "Annuleren",
@@ -1078,7 +1242,17 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallTitle: "Verwijderen annuleren?",
       cancelUninstallBody: "Weet u zeker dat u wilt annuleren?",
       confirmContinue: "Doorgaan",
-      confirmYesCancel: "Ja, afsluiten"
+      confirmYesCancel: "Ja, afsluiten",
+      progressStages: {{
+        preparing: "Installatie voorbereiden...",
+        extracting: "Bestanden uitpakken...",
+        shortcuts: "Snelkoppelingen maken...",
+        finalizing: "Installatie voltooien...",
+        closingApp: "Markdown Viewer sluiten...",
+        removingFiles: "Toepassingsbestanden verwijderen...",
+        removingShortcuts: "Snelkoppelingen verwijderen...",
+        done: "Voltooid"
+      }}
     }}
   }};
 
@@ -1088,13 +1262,18 @@ fn build_html(cfg: &CliArgs) -> String {
   const pageDir = document.getElementById("page-dir");
   const pageOptions = document.getElementById("page-options");
   const pageUninstall = document.getElementById("page-uninstall");
+  const pageProgress = document.getElementById("page-progress");
+  const footerEl = document.getElementById("footer");
+  const headerCloseBtn = document.querySelector(".header-close");
+  const progressLabel = document.getElementById("progress-label");
+  const progressPct = document.getElementById("progress-pct");
+  const progressFill = document.getElementById("progress-fill");
   const btnBack = document.getElementById("btn-back");
   const btnCancel = document.getElementById("btn-cancel");
   const btnNext = document.getElementById("btn-next");
   const btnInstall = document.getElementById("btn-install");
   const btnUninstall = document.getElementById("btn-uninstall");
   const dirInput = document.getElementById("install-dir");
-  const uninstallDirInput = document.getElementById("uninstall-dir");
   const scopeSummary = document.getElementById("scope-summary");
 
   dirInput.addEventListener("input", () => {{ customDirEdited = true; }});
@@ -1124,7 +1303,6 @@ fn build_html(cfg: &CliArgs) -> String {
     document.getElementById("lbl-startmenu").textContent = t.chkStartMenu;
     document.getElementById("lbl-run").textContent = t.chkRun;
     document.getElementById("uninstall-heading").textContent = t.uninstallHeading;
-    document.getElementById("uninstall-label").textContent = t.uninstallLabel;
     document.getElementById("uninstall-status").textContent = t.uninstallStatus;
     btnBack.textContent = t.back;
     btnCancel.textContent = t.cancel;
@@ -1258,6 +1436,31 @@ fn build_html(cfg: &CliArgs) -> String {
     }}
   }};
 
+  window.__enterProgressMode = function() {{
+    closeLangMenu();
+    dismissCancel();
+    pageLang.classList.add("hidden");
+    pageScope.classList.add("hidden");
+    pageDir.classList.add("hidden");
+    pageOptions.classList.add("hidden");
+    pageUninstall.classList.add("hidden");
+    if (footerEl) footerEl.classList.add("hidden");
+    if (headerCloseBtn) headerCloseBtn.classList.add("hidden");
+    const stages = I18N[lang].progressStages;
+    progressLabel.textContent = MODE === "uninstall" ? stages.closingApp : stages.preparing;
+    progressPct.textContent = "0%";
+    progressFill.style.width = "0%";
+    pageProgress.classList.remove("hidden");
+  }};
+
+  window.__setProgress = function(pct, stageKey) {{
+    const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+    progressFill.style.width = `${{clamped}}%`;
+    progressPct.textContent = `${{clamped}}%`;
+    const stages = I18N[lang].progressStages;
+    progressLabel.textContent = (stages && stages[stageKey]) ? stages[stageKey] : stageKey;
+  }};
+
   function confirmInstall() {{
     const dir = dirInput.value.trim() || defaultDirFor(scope);
     const desktop_shortcut = document.getElementById("chk-desktop").checked;
@@ -1280,7 +1483,7 @@ fn build_html(cfg: &CliArgs) -> String {
       type: "confirm",
       action: "uninstall",
       scope,
-      dir: uninstallDirInput.value,
+      dir: DEFAULT_USER_DIR || DEFAULT_ALL_DIR,
       language: lang,
       desktop_shortcut: false,
       startmenu_shortcut: false,
@@ -1294,7 +1497,6 @@ fn build_html(cfg: &CliArgs) -> String {
 
   if (MODE === "uninstall") {{
     applyTranslations();
-    uninstallDirInput.value = DEFAULT_USER_DIR || DEFAULT_ALL_DIR;
     pageUninstall.classList.remove("hidden");
     btnUninstall.classList.remove("hidden");
   }} else {{
@@ -1319,7 +1521,8 @@ fn main() {
     };
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
-    let proxy = event_loop.create_proxy();
+    let ipc_proxy = event_loop.create_proxy();
+    let progress_proxy = event_loop.create_proxy();
 
     let win_w = 560.0;
     let win_h = 350.0;
@@ -1345,7 +1548,10 @@ fn main() {
 
     let window = match builder.build(&event_loop) {
         Ok(w) => w,
-        Err(_) => process::exit(42),
+        Err(_) => {
+            write_response(&cfg.response_file, "fallback", "", "", "", false, false, false);
+            process::exit(42);
+        }
     };
 
     apply_dark_titlebar(&window);
@@ -1361,18 +1567,24 @@ fn main() {
         .with_html(html)
         .with_devtools(false)
         .with_ipc_handler(move |req| {
-            let _ = proxy.send_event(UserEvent::Ipc(req.body().clone()));
+            let _ = ipc_proxy.send_event(UserEvent::Ipc(req.body().clone()));
         })
         .build(&window)
     {
         Ok(wv) => wv,
-        Err(_) => process::exit(42),
+        Err(_) => {
+            write_response(&cfg.response_file, "fallback", "", "", "", false, false, false);
+            process::exit(42);
+        }
     };
 
     window.set_visible(true);
 
     let response_file = cfg.response_file.clone();
+    let progress_file = cfg.progress_file.clone();
+    let parent_pid = cfg.parent_pid;
     let mut responded = false;
+    let mut in_progress = false;
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -1381,9 +1593,22 @@ fn main() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                if !responded {
-                    write_response(&response_file, "cancel", "", "", "", false, false, false);
+                if !in_progress {
+                    if !responded {
+                        write_response(&response_file, "cancel", "", "", "", false, false, false);
+                    }
+                    *control_flow = ControlFlow::Exit;
                 }
+            }
+            Event::UserEvent(UserEvent::Progress(pct, stage_key)) => {
+                if let Ok(stage_json) = serde_json::to_string(&stage_key) {
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__setProgress({}, {});",
+                        pct, stage_json
+                    ));
+                }
+            }
+            Event::UserEvent(UserEvent::ProgressDone) => {
                 *control_flow = ControlFlow::Exit;
             }
             Event::UserEvent(UserEvent::Ipc(raw)) => {
@@ -1429,6 +1654,9 @@ fn main() {
                             startmenu_shortcut,
                             run_app,
                         } => {
+                            if in_progress {
+                                return;
+                            }
                             responded = true;
                             write_response(
                                 &response_file,
@@ -1440,12 +1668,51 @@ fn main() {
                                 startmenu_shortcut,
                                 run_app,
                             );
-                            *control_flow = ControlFlow::Exit;
+                            if let Some(progress_path) = progress_file.clone() {
+                                in_progress = true;
+                                let _ = webview.evaluate_script("window.__enterProgressMode();");
+                                let proxy = progress_proxy.clone();
+                                thread::spawn(move || {
+                                    let mut last_content = String::new();
+                                    loop {
+                                        if let Ok(raw_progress) = fs::read_to_string(&progress_path) {
+                                            let trimmed = raw_progress.trim();
+                                            if !trimmed.is_empty() && trimmed != last_content {
+                                                if let Some((pct_str, stage)) = trimmed.split_once('|') {
+                                                    if let Ok(pct_val) = pct_str.trim().parse::<u8>() {
+                                                        let pct = pct_val.min(100);
+                                                        let stage_key = stage.trim().to_string();
+                                                        last_content = trimmed.to_string();
+                                                        let is_done = pct >= 100 || stage_key == "done";
+                                                        let _ = proxy.send_event(UserEvent::Progress(pct, stage_key));
+                                                        if is_done {
+                                                            thread::sleep(Duration::from_millis(150));
+                                                            let _ = proxy.send_event(UserEvent::ProgressDone);
+                                                            break;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if let Some(pid) = parent_pid {
+                                            if is_parent_exited(pid) {
+                                                let _ = proxy.send_event(UserEvent::ProgressDone);
+                                                break;
+                                            }
+                                        }
+                                        thread::sleep(Duration::from_millis(80));
+                                    }
+                                });
+                            } else {
+                                *control_flow = ControlFlow::Exit;
+                            }
                         }
                         IpcMessage::Cancel => {
-                            responded = true;
-                            write_response(&response_file, "cancel", "", "", "", false, false, false);
-                            *control_flow = ControlFlow::Exit;
+                            if !in_progress {
+                                responded = true;
+                                write_response(&response_file, "cancel", "", "", "", false, false, false);
+                                *control_flow = ControlFlow::Exit;
+                            }
                         }
                     }
                 }
