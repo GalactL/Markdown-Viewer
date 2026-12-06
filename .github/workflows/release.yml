@@ -128,7 +128,12 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "Markdown Viewer ${{ github.ref_name }}"
           releaseBody: |
-            ## Markdown Viewer ${{ github.ref_name }}
+            ## What's New in ${{ github.ref_name }}
+
+            - **Startup & Tabs**: Opened `.md` files automatically become the active tab on startup even with `restoreTabs` enabled; new **Close all tabs / Fermer tous les onglets** context-menu action with save/discard confirmation; scrollable TabBar with left/right arrows, auto-scroll to new rightmost tabs, and drag-and-drop tab reordering (with 0.5s hover-to-scroll on arrows).
+            - **Workspace**: Resizable left Outline sidebar (`160px`–`520px`, persisted in `localStorage`).
+            - **Windows Installers**: Dark-themed 2-page NSIS installer & dark uninstaller, minimal WiX MSI (`WixUI_Minimal`), verified 100% silent install/uninstall (`/S`, `/qn`), and CLI flags documented in `README.md`.
+            - **Security**: NSIS/WiX DLL-hijacking hardening (`SetDefaultDllDirectories`), ACL-restricted temp subdirs, HTTPS + Authenticode verification (`WinVerifyTrust` / `Get-AuthenticodeSignature`) for WebView2 bootstrapper, Linux `LD_LIBRARY_PATH`/`LD_PRELOAD` sanitization on `xdg-open`, canonicalized file-watcher paths, and `SHA256SUMS.txt` published on release.
 
             Download the installer for your platform below:
             - **Windows**: `*-setup.exe` (NSIS one-click installer) or `*.msi`

@@ -35,10 +35,10 @@ Download the latest release from the [GitHub Releases](../../releases) page:
 
 ```powershell
 # Silent install for the current user to a custom directory (no shortcuts)
-& ".\Markdown Viewer_0.4.0_x64-setup.exe" /S /CURRENTUSER /NS /D=C:\Apps\MarkdownViewer
+& ".\Markdown Viewer_0.5.0_x64-setup.exe" /S /CURRENTUSER /NS /D=C:\Apps\MarkdownViewer
 
 # Silent install for all users (requires elevation)
-& ".\Markdown Viewer_0.4.0_x64-setup.exe" /S /ALLUSERS
+& ".\Markdown Viewer_0.5.0_x64-setup.exe" /S /ALLUSERS
 
 # Silent uninstall (add /DELETEAPPDATA to also remove user data & saved path)
 & "$env:LOCALAPPDATA\Markdown Viewer\uninstall.exe" /S
@@ -50,13 +50,13 @@ Supported NSIS flags: `/S` (silent), `/P` (passive progress-only), `/CURRENTUSER
 
 ```powershell
 # Silent install (with optional custom INSTALLDIR)
-msiexec /i "Markdown Viewer_0.4.0_x64_en-US.msi" /qn INSTALLDIR="C:\Program Files\Markdown Viewer"
+msiexec /i "Markdown Viewer_0.5.0_x64_en-US.msi" /qn INSTALLDIR="C:\Program Files\Markdown Viewer"
 
 # Unattended progress-only install
-msiexec /i "Markdown Viewer_0.4.0_x64_en-US.msi" /passive
+msiexec /i "Markdown Viewer_0.5.0_x64_en-US.msi" /passive
 
 # Silent uninstall
-msiexec /x "Markdown Viewer_0.4.0_x64_en-US.msi" /qn
+msiexec /x "Markdown Viewer_0.5.0_x64_en-US.msi" /qn
 ```
 
 ### Linux
