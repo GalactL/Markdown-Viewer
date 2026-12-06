@@ -264,16 +264,63 @@ textarea:focus-visible,
   padding: 4px 0.5rem 0;
   background-color: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.tab-list {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.tab-list::-webkit-scrollbar {
+  display: none;
+}
+
+.tab-scroll-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  margin-bottom: 2px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
   flex-shrink: 0;
-  scrollbar-width: thin;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.tab-scroll-btn:hover {
+  background-color: var(--bg-elevated);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+.tab-scroll-btn:active {
+  background-color: var(--copy-btn-hover-bg);
+}
+
+.tab-scroll-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .tab-item {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+  flex-shrink: 0;
   max-width: 220px;
   min-width: 96px;
   padding: 0 0.5rem 0 0.65rem;
@@ -291,6 +338,15 @@ textarea:focus-visible,
 .tab-item:hover {
   background-color: var(--bg-elevated);
   color: var(--text-primary);
+}
+
+.tab-item.is-dragging {
+  opacity: 0.5;
+}
+
+.tab-item.is-drop-target {
+  border-color: var(--accent);
+  background-color: var(--bg-elevated);
 }
 
 .tab-item.is-active {

@@ -135,6 +135,8 @@ export interface Translations {
     tablistAria: string;
     unsavedChanges: string;
     closeTab: (name: string) => string;
+    scrollLeft: string;
+    scrollRight: string;
   };
   searchBar: {
     ariaLabel: string;
@@ -389,6 +391,8 @@ export const en: Translations = {
     tablistAria: "Open documents",
     unsavedChanges: "Unsaved changes",
     closeTab: (name) => `Close ${name}`,
+    scrollLeft: "Scroll tabs left",
+    scrollRight: "Scroll tabs right",
   },
   searchBar: {
     ariaLabel: "Find in document",
@@ -652,6 +656,8 @@ export const fr: Translations = {
     tablistAria: "Documents ouverts",
     unsavedChanges: "Modifications non enregistrées",
     closeTab: (name) => `Fermer ${name}`,
+    scrollLeft: "Défiler les onglets à gauche",
+    scrollRight: "Défiler les onglets à droite",
   },
   searchBar: {
     ariaLabel: "Rechercher dans le document",
