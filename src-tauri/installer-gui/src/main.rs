@@ -1642,6 +1642,32 @@ fn build_html(cfg: &CliArgs) -> String {
     )
 }
 
+fn load_window_icon(bytes: &[u8]) -> Option<tao::window::Icon> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let bytes = &buf[..info.buffer_size()];
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => bytes.to_vec(),
+        png::ColorType::Rgb => bytes
+            .chunks_exact(3)
+            .flat_map(|c| [c[0], c[1], c[2], 255])
+            .collect(),
+        png::ColorType::GrayscaleAlpha => bytes
+            .chunks_exact(2)
+            .flat_map(|c| [c[0], c[0], c[0], c[1]])
+            .collect(),
+        png::ColorType::Grayscale => bytes
+            .iter()
+            .flat_map(|&g| [g, g, g, 255])
+            .collect(),
+        _ => return None,
+    };
+    tao::window::Icon::from_rgba(rgba, info.width, info.height).ok()
+}
+
 fn main() {
     let cfg = parse_args();
     let title = if cfg.mode == "uninstall" {
@@ -1657,8 +1683,15 @@ fn main() {
     let win_w = 560.0;
     let win_h = 350.0;
 
+    let window_icon = load_window_icon(if cfg.mode == "uninstall" {
+        UNINSTALLER_ICON_PNG
+    } else {
+        INSTALLER_ICON_PNG
+    });
+
     let mut builder = WindowBuilder::new()
         .with_title(title)
+        .with_window_icon(window_icon)
         .with_inner_size(LogicalSize::new(win_w, win_h))
         .with_min_inner_size(LogicalSize::new(420.0, 320.0))
         .with_decorations(false)
