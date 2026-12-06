@@ -689,8 +689,8 @@ fn build_html(cfg: &CliArgs) -> String {
       <h2 id="confirm-title" class="confirm-title">Cancel setup?</h2>
       <p id="confirm-body" class="confirm-body">Are you sure you want to cancel the installation?</p>
       <div class="confirm-actions">
-        <button id="btn-confirm-continue" class="btn-secondary" type="button" onclick="dismissCancel()">Continue</button>
-        <button id="btn-confirm-yes" class="btn-danger" type="button" onclick="cancelSetup()">Yes, cancel</button>
+        <button id="btn-confirm-yes" class="btn-secondary" type="button" onclick="cancelSetup()">Yes, quit</button>
+        <button id="btn-confirm-continue" class="btn-primary" type="button" onclick="dismissCancel()">Continue</button>
       </div>
     </div>
   </div>
@@ -733,7 +733,7 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallTitle: "Cancel uninstall?",
       cancelUninstallBody: "Are you sure you want to cancel?",
       confirmContinue: "Continue",
-      confirmYesCancel: "Yes, cancel"
+      confirmYesCancel: "Yes, quit"
     }},
     fr: {{
       setupSubtitle: `v${{VERSION}} — Installation Windows`,
@@ -762,7 +762,7 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallTitle: "Annuler la désinstallation ?",
       cancelUninstallBody: "Êtes-vous sûr de vouloir annuler ?",
       confirmContinue: "Continuer",
-      confirmYesCancel: "Oui, annuler"
+      confirmYesCancel: "Oui, quitter"
     }}
   }};
 
