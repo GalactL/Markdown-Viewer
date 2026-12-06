@@ -8,4 +8,5 @@ src-tauri/windows/installer-gui.exe
 src-tauri/gen/
 SHA256SUMS.txt
 *.pfx
+docs/
 
