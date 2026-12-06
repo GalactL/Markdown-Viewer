@@ -882,6 +882,12 @@ Section Install
   ; Persist chosen installer language for Markdown Viewer first-launch detection
   ${If} $GuiLanguage == "en"
   ${OrIf} $GuiLanguage == "fr"
+  ${OrIf} $GuiLanguage == "de"
+  ${OrIf} $GuiLanguage == "es"
+  ${OrIf} $GuiLanguage == "pl"
+  ${OrIf} $GuiLanguage == "it"
+  ${OrIf} $GuiLanguage == "pt"
+  ${OrIf} $GuiLanguage == "nl"
     !if "${INSTALLMODE}" == "both"
       ${If} $MultiUser.InstallMode == "AllUsers"
         StrCpy $0 "$APPDATA\${BUNDLEID}"
@@ -1259,6 +1265,12 @@ Function ${UNPREFIX}StyleGUIInit
         ClearErrors
         ${If} $8 == "en"
         ${OrIf} $8 == "fr"
+        ${OrIf} $8 == "de"
+        ${OrIf} $8 == "es"
+        ${OrIf} $8 == "pl"
+        ${OrIf} $8 == "it"
+        ${OrIf} $8 == "pt"
+        ${OrIf} $8 == "nl"
           ExecWait '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --language "$8" --response-file "$Webview2TempDir\response.txt"' $GuiExitCode
         ${Else}
           ExecWait '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --response-file "$Webview2TempDir\response.txt"' $GuiExitCode
