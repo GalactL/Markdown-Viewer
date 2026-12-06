@@ -297,10 +297,16 @@ fn build_html(cfg: &CliArgs) -> String {
     justify-content: flex-start;
   }}
   .lang-select {{
-    width: 100%;
+    width: 240px;
+    max-width: 100%;
     height: 40px;
-    padding: 0 12px;
-    background: #132647;
+    padding: 10px 38px 10px 14px;
+    appearance: none;
+    -webkit-appearance: none;
+    background-color: #132647;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
     border: 1.5px solid #1E3A5F;
     border-radius: 8px;
     color: #F8FAFC;
