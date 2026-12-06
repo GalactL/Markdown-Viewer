@@ -329,8 +329,12 @@ fn build_html(cfg: &CliArgs) -> String {
     box-sizing: border-box;
     user-select: none;
     -webkit-user-select: none;
-    scrollbar-width: thin;
-    scrollbar-color: #21262D transparent;
+  }}
+  @supports not (selector(::-webkit-scrollbar)) {{
+    * {{
+      scrollbar-width: thin;
+      scrollbar-color: #21262D transparent;
+    }}
   }}
   ::-webkit-scrollbar {{
     width: 6px;
@@ -478,10 +482,7 @@ fn build_html(cfg: &CliArgs) -> String {
     transform: rotate(180deg);
   }}
   .dropdown-menu {{
-    position: absolute;
-    top: 100%;
-    left: 0;
-    width: 100%;
+    position: fixed;
     max-height: 155px;
     overflow-y: auto;
     background: #161B22;
@@ -1432,6 +1433,9 @@ fn build_html(cfg: &CliArgs) -> String {
 
   function updateLangMenuMaxHeight() {{
     const rect = langTrigger.getBoundingClientRect();
+    langMenu.style.left = rect.left + "px";
+    langMenu.style.top = rect.bottom + "px";
+    langMenu.style.width = rect.width + "px";
     langMenu.style.maxHeight = Math.max(110, window.innerHeight - rect.bottom - 12) + "px";
   }}
 
