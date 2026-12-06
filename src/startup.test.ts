@@ -408,4 +408,54 @@ describe("Narrow-window Outline auto-collapse", () => {
 
     expect(activeContainer?.querySelector(".outline-sidebar")).toBeNull();
   });
+
+  it("applies get_installed_language on first launch when no saved settings exist", async () => {
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_installed_language") {
+        return "fr";
+      }
+      if (cmd === "get_initial_files") {
+        return [];
+      }
+      return undefined;
+    });
+
+    mount(createElement(App));
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockInvoke).toHaveBeenCalledWith("get_installed_language");
+    expect(document.documentElement.lang).toBe("fr");
+  });
+
+  it("does not override existing saved settings with get_installed_language", async () => {
+    localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({ language: "en" }),
+    );
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_installed_language") {
+        return "fr";
+      }
+      if (cmd === "get_initial_files") {
+        return [];
+      }
+      return undefined;
+    });
+
+    mount(createElement(App));
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockInvoke).not.toHaveBeenCalledWith("get_installed_language");
+    expect(document.documentElement.lang).toBe("en");
+  });
 });

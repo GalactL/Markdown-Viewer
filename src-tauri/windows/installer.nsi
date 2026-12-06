@@ -95,6 +95,7 @@ Var UseModernGui
 Var GuiAction
 Var GuiScope
 Var GuiDir
+Var GuiLanguage
 Var GuiExitCode
 
 # additional plugins
@@ -875,6 +876,28 @@ Section Install
     WriteRegStr SHCTX "${UNINSTKEY}" "HelpLink" "${HOMEPAGE}"
   !endif
 
+  ; Persist chosen installer language for Markdown Viewer first-launch detection
+  ${If} $GuiLanguage == "en"
+  ${OrIf} $GuiLanguage == "fr"
+    !if "${INSTALLMODE}" == "both"
+      ${If} $MultiUser.InstallMode == "AllUsers"
+        StrCpy $0 "$APPDATA\${BUNDLEID}"
+      ${Else}
+        StrCpy $0 "$LOCALAPPDATA\${BUNDLEID}"
+      ${EndIf}
+    !else if "${INSTALLMODE}" == "perMachine"
+      StrCpy $0 "$APPDATA\${BUNDLEID}"
+    !else
+      StrCpy $0 "$LOCALAPPDATA\${BUNDLEID}"
+    !endif
+    CreateDirectory "$0"
+    FileOpen $1 "$0\install-language.txt" w
+    ${If} $1 != ""
+      FileWrite $1 "$GuiLanguage"
+      FileClose $1
+    ${EndIf}
+  ${EndIf}
+
   ; Create start menu shortcut
   !if "${STARTMENUFOLDER}" != ""
     !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
@@ -1140,6 +1163,7 @@ FunctionEnd
   StrCpy $GuiAction ""
   StrCpy $GuiScope ""
   StrCpy $GuiDir ""
+  StrCpy $GuiLanguage ""
   FileOpen $1 "$Webview2TempDir\response.txt" r
   ${If} $1 != ""
     ${Do}
@@ -1159,6 +1183,11 @@ FunctionEnd
           StrCpy $3 $2 4
           ${If} $3 == "dir="
             StrCpy $GuiDir $2 "" 4
+          ${Else}
+            StrCpy $3 $2 9
+            ${If} $3 == "language="
+              StrCpy $GuiLanguage $2 "" 9
+            ${EndIf}
           ${EndIf}
         ${EndIf}
       ${EndIf}
@@ -1183,7 +1212,22 @@ Function ${UNPREFIX}StyleGUIInit
     ${If} $0 = 1
       File "/oname=$Webview2TempDir\installer-gui.exe" "${INSTALLER_GUI_EXE}"
       !if "${UNPREFIX}" == "un."
-        ExecWait '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --response-file "$Webview2TempDir\response.txt"' $GuiExitCode
+        StrCpy $8 ""
+        FileOpen $1 "$LOCALAPPDATA\${BUNDLEID}\install-language.txt" r
+        ${If} $1 == ""
+          FileOpen $1 "$APPDATA\${BUNDLEID}\install-language.txt" r
+        ${EndIf}
+        ${If} $1 != ""
+          FileRead $1 $8
+          FileClose $1
+          !insertmacro TRIM_NEWLINE $8
+        ${EndIf}
+        ${If} $8 == "en"
+        ${OrIf} $8 == "fr"
+          ExecWait '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --language "$8" --response-file "$Webview2TempDir\response.txt"' $GuiExitCode
+        ${Else}
+          ExecWait '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --response-file "$Webview2TempDir\response.txt"' $GuiExitCode
+        ${EndIf}
       !else
         StrCpy $8 "current"
         !if "${INSTALLMODE}" == "both"

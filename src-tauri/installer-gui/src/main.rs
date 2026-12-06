@@ -23,7 +23,28 @@ struct CliArgs {
     default_user_dir: String,
     default_all_dir: String,
     default_scope: String,
+    default_language: String,
     response_file: Option<PathBuf>,
+}
+
+#[cfg(target_os = "windows")]
+fn detect_os_language() -> String {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetUserDefaultUILanguage() -> u16;
+    }
+    let lang_id = unsafe { GetUserDefaultUILanguage() };
+    // Primary language ID 0x0C = LANG_FRENCH
+    if (lang_id & 0x03FF) == 0x0C {
+        "fr".to_string()
+    } else {
+        "en".to_string()
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn detect_os_language() -> String {
+    "en".to_string()
 }
 
 impl Default for CliArgs {
@@ -34,6 +55,7 @@ impl Default for CliArgs {
             default_user_dir: String::new(),
             default_all_dir: String::new(),
             default_scope: "current".to_string(),
+            default_language: detect_os_language(),
             response_file: None,
         }
     }
@@ -67,6 +89,13 @@ fn parse_args() -> CliArgs {
             "--default-scope" => {
                 if let Some(v) = args.next() {
                     cfg.default_scope = v;
+                }
+            }
+            "--language" => {
+                if let Some(v) = args.next() {
+                    if v == "fr" || v == "en" {
+                        cfg.default_language = v;
+                    }
                 }
             }
             "--response-file" => {
@@ -118,7 +147,6 @@ fn apply_dark_titlebar(window: &tao::window::Window) {
 
     let hwnd = window.hwnd() as isize;
     let enable: i32 = 1;
-    // DWMWA_USE_IMMERSIVE_DARK_MODE (20 on Win11/20H1+, 19 on older Win10)
     unsafe {
         let _ = DwmSetWindowAttribute(hwnd, 20, &enable, std::mem::size_of::<i32>() as u32);
         let _ = DwmSetWindowAttribute(hwnd, 19, &enable, std::mem::size_of::<i32>() as u32);
@@ -164,6 +192,7 @@ enum IpcMessage {
         action: String,
         scope: String,
         dir: String,
+        language: String,
     },
     #[serde(rename = "cancel")]
     Cancel,
@@ -174,9 +203,18 @@ enum UserEvent {
     Ipc(String),
 }
 
-fn write_response(path: &Option<PathBuf>, action: &str, scope: &str, dir: &str) {
+fn write_response(
+    path: &Option<PathBuf>,
+    action: &str,
+    scope: &str,
+    dir: &str,
+    language: &str,
+) {
     if let Some(ref p) = path {
-        let content = format!("action={}\nscope={}\ndir={}\n", action, scope, dir);
+        let content = format!(
+            "action={}\nscope={}\ndir={}\nlanguage={}\n",
+            action, scope, dir, language
+        );
         let _ = fs::write(p, content);
     }
 }
@@ -191,6 +229,8 @@ fn build_html(cfg: &CliArgs) -> String {
         serde_json::to_string(&cfg.default_all_dir).unwrap_or_else(|_| "\"\"".into());
     let scope_json =
         serde_json::to_string(&cfg.default_scope).unwrap_or_else(|_| "\"current\"".into());
+    let lang_json =
+        serde_json::to_string(&cfg.default_language).unwrap_or_else(|_| "\"en\"".into());
 
     format!(
         r##"<!DOCTYPE html>
@@ -225,7 +265,7 @@ fn build_html(cfg: &CliArgs) -> String {
     display: flex;
     align-items: center;
     gap: 14px;
-    padding: 18px 20px 18px 24px;
+    padding: 16px 20px 16px 24px;
     background: #0F1F3A;
     border-bottom: 1px solid #1E3356;
     cursor: default;
@@ -271,10 +311,10 @@ fn build_html(cfg: &CliArgs) -> String {
   }}
   .content {{
     flex: 1;
-    padding: 20px 24px 12px;
+    padding: 14px 24px 8px;
     display: flex;
     flex-direction: column;
-    justify-content: center;
+    justify-content: flex-start;
   }}
   .card {{
     background: #132647;
@@ -283,7 +323,7 @@ fn build_html(cfg: &CliArgs) -> String {
     padding: 16px 18px;
   }}
   .section-title {{
-    margin: 0 0 12px;
+    margin: 0 0 10px;
     font-size: 13.5px;
     font-weight: 600;
     color: #CBD5E1;
@@ -392,7 +432,7 @@ fn build_html(cfg: &CliArgs) -> String {
     color: #F8FAFC;
   }}
   .footer {{
-    padding: 12px 24px 20px;
+    padding: 12px 24px 18px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -454,34 +494,55 @@ fn build_html(cfg: &CliArgs) -> String {
       <button class="header-close" type="button" aria-label="Close" onclick="cancelSetup()">&#x2715;</button>
     </div>
 
-    <!-- Install Page 1: Scope -->
-    <div id="page-scope" class="content hidden">
-      <div class="section-title">Choose installation scope</div>
+    <!-- Install Page 1: Language -->
+    <div id="page-lang" class="content hidden">
+      <div id="lang-title" class="section-title">Choose language</div>
       <div class="radio-group">
-        <div id="opt-current" class="radio-card" onclick="selectScope('current')">
+        <div id="opt-en" class="radio-card" onclick="selectLanguage('en')">
           <div class="radio-dot"></div>
           <div>
-            <div class="radio-label">Current user (Recommended)</div>
-            <div class="radio-desc">Installs for your account only. No administrator rights required.</div>
+            <div class="radio-label">English</div>
+            <div id="lang-en-desc" class="radio-desc">Install and launch Markdown Viewer in English.</div>
           </div>
         </div>
-        <div id="opt-all" class="radio-card" onclick="selectScope('all')">
+        <div id="opt-fr" class="radio-card" onclick="selectLanguage('fr')">
           <div class="radio-dot"></div>
           <div>
-            <div class="radio-label">All users (Administrator)</div>
-            <div class="radio-desc">Installs for everyone on this computer in Program Files.</div>
+            <div class="radio-label">Fran&#x00e7;ais</div>
+            <div id="lang-fr-desc" class="radio-desc">Installer et lancer Markdown Viewer en fran&#x00e7;ais.</div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Install Page 2: Location -->
+    <!-- Install Page 2: Scope -->
+    <div id="page-scope" class="content hidden">
+      <div id="scope-title" class="section-title">Choose installation scope</div>
+      <div class="radio-group">
+        <div id="opt-current" class="radio-card" onclick="selectScope('current')">
+          <div class="radio-dot"></div>
+          <div>
+            <div id="scope-current-label" class="radio-label">Current user (Recommended)</div>
+            <div id="scope-current-desc" class="radio-desc">Installs for your account only. No administrator rights required.</div>
+          </div>
+        </div>
+        <div id="opt-all" class="radio-card" onclick="selectScope('all')">
+          <div class="radio-dot"></div>
+          <div>
+            <div id="scope-all-label" class="radio-label">All users (Administrator)</div>
+            <div id="scope-all-desc" class="radio-desc">Installs for everyone on this computer in Program Files.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Install Page 3: Location -->
     <div id="page-dir" class="content hidden">
       <div class="card">
-        <label class="field-label" for="install-dir">Install Location</label>
+        <label id="dir-label" class="field-label" for="install-dir">Install Location</label>
         <div class="path-row">
           <input id="install-dir" class="path-input" type="text" spellcheck="false" />
-          <button class="btn-secondary" type="button" onclick="browseDir()">Browse...</button>
+          <button id="btn-browse" class="btn-secondary" type="button" onclick="browseDir()">Browse...</button>
         </div>
         <p class="meta-note" id="scope-summary"></p>
       </div>
@@ -490,17 +551,17 @@ fn build_html(cfg: &CliArgs) -> String {
     <!-- Uninstall Page -->
     <div id="page-uninstall" class="content hidden">
       <div class="card">
-        <div class="uninstall-heading">Uninstall Markdown Viewer?</div>
-        <label class="field-label" for="uninstall-dir">Installed location:</label>
+        <div id="uninstall-heading" class="uninstall-heading">Uninstall Markdown Viewer?</div>
+        <label id="uninstall-label" class="field-label" for="uninstall-dir">Installed location:</label>
         <input id="uninstall-dir" class="path-input" type="text" readonly />
-        <p class="meta-note">Status: Ready to remove application files and shortcuts.</p>
+        <p id="uninstall-status" class="meta-note">Status: Ready to remove application files and shortcuts.</p>
       </div>
     </div>
 
     <div class="footer">
       <button id="btn-back" class="btn-secondary hidden" type="button" onclick="goBack()">&lt; Back</button>
       <div class="footer-right">
-        <button class="btn-secondary" type="button" onclick="cancelSetup()">Cancel</button>
+        <button id="btn-cancel" class="btn-secondary" type="button" onclick="cancelSetup()">Cancel</button>
         <button id="btn-next" class="btn-primary hidden" type="button" onclick="goNext()">Next &gt;</button>
         <button id="btn-install" class="btn-primary hidden" type="button" onclick="confirmInstall()">Install</button>
         <button id="btn-uninstall" class="btn-danger hidden" type="button" onclick="confirmUninstall()">Uninstall</button>
@@ -514,13 +575,64 @@ fn build_html(cfg: &CliArgs) -> String {
   const DEFAULT_USER_DIR = {user_dir_json};
   const DEFAULT_ALL_DIR = {all_dir_json};
   let scope = {scope_json} === "all" ? "all" : "current";
+  let lang = {lang_json} === "fr" ? "fr" : "en";
+  let currentPage = 1;
   let customDirEdited = false;
 
+  const I18N = {{
+    en: {{
+      setupSubtitle: `v${{VERSION}} — Windows Setup`,
+      uninstallSubtitle: `v${{VERSION}} — Uninstall`,
+      langTitle: "Choose language",
+      scopeTitle: "Choose installation scope",
+      currentLabel: "Current user (Recommended)",
+      currentDesc: "Installs for your account only. No administrator rights required.",
+      allLabel: "All users (Administrator)",
+      allDesc: "Installs for everyone on this computer in Program Files.",
+      dirLabel: "Install Location",
+      browse: "Browse...",
+      scopeSummaryCurrent: "Scope: Current user (Recommended)",
+      scopeSummaryAll: "Scope: All users (Administrator)",
+      uninstallHeading: "Uninstall Markdown Viewer?",
+      uninstallLabel: "Installed location:",
+      uninstallStatus: "Status: Ready to remove application files and shortcuts.",
+      back: "< Back",
+      cancel: "Cancel",
+      next: "Next >",
+      install: "Install",
+      uninstall: "Uninstall"
+    }},
+    fr: {{
+      setupSubtitle: `v${{VERSION}} — Installation Windows`,
+      uninstallSubtitle: `v${{VERSION}} — Désinstallation`,
+      langTitle: "Choisir la langue",
+      scopeTitle: "Type d'installation",
+      currentLabel: "Utilisateur actuel (Recommandé)",
+      currentDesc: "Installe uniquement pour votre session. Aucun droit administrateur requis.",
+      allLabel: "Tous les utilisateurs (Administrateur)",
+      allDesc: "Installe pour tous les utilisateurs dans Program Files.",
+      dirLabel: "Dossier d'installation",
+      browse: "Parcourir...",
+      scopeSummaryCurrent: "Portée : Utilisateur actuel (Recommandé)",
+      scopeSummaryAll: "Portée : Tous les utilisateurs (Administrateur)",
+      uninstallHeading: "Désinstaller Markdown Viewer ?",
+      uninstallLabel: "Emplacement installé :",
+      uninstallStatus: "Statut : Prêt à supprimer l'application et les raccourcis.",
+      back: "< Retour",
+      cancel: "Annuler",
+      next: "Suivant >",
+      install: "Installer",
+      uninstall: "Désinstaller"
+    }}
+  }};
+
   const subtitleEl = document.getElementById("subtitle");
+  const pageLang = document.getElementById("page-lang");
   const pageScope = document.getElementById("page-scope");
   const pageDir = document.getElementById("page-dir");
   const pageUninstall = document.getElementById("page-uninstall");
   const btnBack = document.getElementById("btn-back");
+  const btnCancel = document.getElementById("btn-cancel");
   const btnNext = document.getElementById("btn-next");
   const btnInstall = document.getElementById("btn-install");
   const btnUninstall = document.getElementById("btn-uninstall");
@@ -538,6 +650,35 @@ fn build_html(cfg: &CliArgs) -> String {
     return s === "all" ? DEFAULT_ALL_DIR : DEFAULT_USER_DIR;
   }}
 
+  function applyTranslations() {{
+    const t = I18N[lang];
+    subtitleEl.textContent = MODE === "uninstall" ? t.uninstallSubtitle : t.setupSubtitle;
+    document.getElementById("lang-title").textContent = t.langTitle;
+    document.getElementById("scope-title").textContent = t.scopeTitle;
+    document.getElementById("scope-current-label").textContent = t.currentLabel;
+    document.getElementById("scope-current-desc").textContent = t.currentDesc;
+    document.getElementById("scope-all-label").textContent = t.allLabel;
+    document.getElementById("scope-all-desc").textContent = t.allDesc;
+    document.getElementById("dir-label").textContent = t.dirLabel;
+    document.getElementById("btn-browse").textContent = t.browse;
+    document.getElementById("uninstall-heading").textContent = t.uninstallHeading;
+    document.getElementById("uninstall-label").textContent = t.uninstallLabel;
+    document.getElementById("uninstall-status").textContent = t.uninstallStatus;
+    btnBack.textContent = t.back;
+    btnCancel.textContent = t.cancel;
+    btnNext.textContent = t.next;
+    btnInstall.textContent = t.install;
+    btnUninstall.textContent = t.uninstall;
+    scopeSummary.textContent = scope === "all" ? t.scopeSummaryAll : t.scopeSummaryCurrent;
+  }}
+
+  function selectLanguage(l) {{
+    lang = l === "fr" ? "fr" : "en";
+    document.getElementById("opt-en").classList.toggle("selected", lang === "en");
+    document.getElementById("opt-fr").classList.toggle("selected", lang === "fr");
+    applyTranslations();
+  }}
+
   function selectScope(s) {{
     scope = s;
     document.getElementById("opt-current").classList.toggle("selected", scope === "current");
@@ -545,32 +686,35 @@ fn build_html(cfg: &CliArgs) -> String {
     if (!customDirEdited) {{
       dirInput.value = defaultDirFor(scope);
     }}
+    applyTranslations();
   }}
 
   function showInstallPage(page) {{
-    pageScope.classList.toggle("hidden", page !== 1);
-    pageDir.classList.toggle("hidden", page !== 2);
+    currentPage = page;
+    pageLang.classList.toggle("hidden", page !== 1);
+    pageScope.classList.toggle("hidden", page !== 2);
+    pageDir.classList.toggle("hidden", page !== 3);
     pageUninstall.classList.add("hidden");
-    btnBack.classList.toggle("hidden", page !== 2);
-    btnNext.classList.toggle("hidden", page !== 1);
-    btnInstall.classList.toggle("hidden", page !== 2);
+    btnBack.classList.toggle("hidden", page === 1);
+    btnNext.classList.toggle("hidden", page === 3);
+    btnInstall.classList.toggle("hidden", page !== 3);
     btnUninstall.classList.add("hidden");
-    if (page === 2) {{
-      if (!dirInput.value.trim()) {{
-        dirInput.value = defaultDirFor(scope);
-      }}
-      scopeSummary.textContent = scope === "all"
-        ? "Scope: All users (Administrator)"
-        : "Scope: Current user (Recommended)";
+    if (page === 3 && !dirInput.value.trim()) {{
+      dirInput.value = defaultDirFor(scope);
     }}
+    applyTranslations();
   }}
 
   function goNext() {{
-    showInstallPage(2);
+    if (currentPage < 3) {{
+      showInstallPage(currentPage + 1);
+    }}
   }}
 
   function goBack() {{
-    showInstallPage(1);
+    if (currentPage > 1) {{
+      showInstallPage(currentPage - 1);
+    }}
   }}
 
   function browseDir() {{
@@ -586,11 +730,11 @@ fn build_html(cfg: &CliArgs) -> String {
 
   function confirmInstall() {{
     const dir = dirInput.value.trim() || defaultDirFor(scope);
-    send({{ type: "confirm", action: "install", scope, dir }});
+    send({{ type: "confirm", action: "install", scope, dir, language: lang }});
   }}
 
   function confirmUninstall() {{
-    send({{ type: "confirm", action: "uninstall", scope, dir: uninstallDirInput.value }});
+    send({{ type: "confirm", action: "uninstall", scope, dir: uninstallDirInput.value, language: lang }});
   }}
 
   function cancelSetup() {{
@@ -598,12 +742,12 @@ fn build_html(cfg: &CliArgs) -> String {
   }}
 
   if (MODE === "uninstall") {{
-    subtitleEl.textContent = `v${{VERSION}} — Uninstall`;
+    applyTranslations();
     uninstallDirInput.value = DEFAULT_USER_DIR || DEFAULT_ALL_DIR;
     pageUninstall.classList.remove("hidden");
     btnUninstall.classList.remove("hidden");
   }} else {{
-    subtitleEl.textContent = `v${{VERSION}} — Windows Setup`;
+    selectLanguage(lang);
     selectScope(scope);
     dirInput.value = defaultDirFor(scope);
     showInstallPage(1);
@@ -684,7 +828,7 @@ fn main() {
                 ..
             } => {
                 if !responded {
-                    write_response(&response_file, "cancel", "", "");
+                    write_response(&response_file, "cancel", "", "", "");
                 }
                 *control_flow = ControlFlow::Exit;
             }
@@ -722,14 +866,19 @@ fn main() {
                                 }
                             }
                         }
-                        IpcMessage::Confirm { action, scope, dir } => {
+                        IpcMessage::Confirm {
+                            action,
+                            scope,
+                            dir,
+                            language,
+                        } => {
                             responded = true;
-                            write_response(&response_file, &action, &scope, &dir);
+                            write_response(&response_file, &action, &scope, &dir, &language);
                             *control_flow = ControlFlow::Exit;
                         }
                         IpcMessage::Cancel => {
                             responded = true;
-                            write_response(&response_file, "cancel", "", "");
+                            write_response(&response_file, "cancel", "", "", "");
                             *control_flow = ControlFlow::Exit;
                         }
                     }
