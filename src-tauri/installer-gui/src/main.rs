@@ -425,6 +425,8 @@ fn build_html(cfg: &CliArgs) -> String {
   }}
   .content {{
     flex: 1;
+    min-height: 0;
+    overflow-y: auto;
     padding: 18px 22px 6px;
     display: flex;
     flex-direction: column;
@@ -1428,20 +1430,30 @@ fn build_html(cfg: &CliArgs) -> String {
     langTrigger.setAttribute("aria-expanded", "false");
   }}
 
+  function updateLangMenuMaxHeight() {{
+    const rect = langTrigger.getBoundingClientRect();
+    langMenu.style.maxHeight = Math.max(110, window.innerHeight - rect.bottom - 12) + "px";
+  }}
+
   function toggleLangMenu(event) {{
     event.stopPropagation();
     const isOpen = !langMenu.classList.contains("hidden");
     if (isOpen) {{
       closeLangMenu();
     }} else {{
-      const rect = langTrigger.getBoundingClientRect();
-      langMenu.style.maxHeight = Math.max(110, window.innerHeight - rect.bottom - 12) + "px";
+      updateLangMenuMaxHeight();
       langMenu.classList.remove("hidden");
       langDropdown.classList.add("is-open");
       langTrigger.classList.add("open");
       langTrigger.setAttribute("aria-expanded", "true");
     }}
   }}
+
+  window.addEventListener("resize", () => {{
+    if (!langMenu.classList.contains("hidden")) {{
+      updateLangMenuMaxHeight();
+    }}
+  }});
 
   function chooseLanguage(l) {{
     selectLanguage(l);
@@ -1644,8 +1656,9 @@ fn main() {
     let mut builder = WindowBuilder::new()
         .with_title(title)
         .with_inner_size(LogicalSize::new(win_w, win_h))
+        .with_min_inner_size(LogicalSize::new(420.0, 320.0))
         .with_decorations(false)
-        .with_resizable(false)
+        .with_resizable(true)
         .with_minimizable(false)
         .with_maximizable(false)
         .with_visible(false);
