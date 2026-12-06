@@ -322,7 +322,13 @@ fn build_html(cfg: &CliArgs) -> String {
     background: #162E57;
     border-color: #2B4F82;
   }}
-  .dropdown-trigger.open,
+  .dropdown.is-open .dropdown-trigger,
+  .dropdown-trigger.open {{
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    border-color: #38BDF8;
+    border-bottom-color: #1E3A5F;
+  }}
   .dropdown-trigger:focus {{
     outline: none;
     border-color: #38BDF8;
@@ -331,17 +337,19 @@ fn build_html(cfg: &CliArgs) -> String {
     flex-shrink: 0;
     transition: transform 0.15s ease;
   }}
+  .dropdown.is-open .dropdown-chevron,
   .dropdown-trigger.open .dropdown-chevron {{
     transform: rotate(180deg);
   }}
   .dropdown-menu {{
     position: absolute;
-    top: calc(100% + 4px);
+    top: 100%;
     left: 0;
     width: 100%;
-    background: #0F1F3A;
-    border: 1px solid #1E3A5F;
-    border-radius: 8px;
+    background: #132647;
+    border: 1.5px solid #38BDF8;
+    border-top: none;
+    border-radius: 0 0 8px 8px;
     padding: 4px;
     box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
     z-index: 20;
@@ -550,6 +558,42 @@ fn build_html(cfg: &CliArgs) -> String {
   .hidden {{
     display: none !important;
   }}
+  .confirm-backdrop {{
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 10, 20, 0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 50;
+  }}
+  .confirm-card {{
+    width: 100%;
+    max-width: 360px;
+    background: #0F1F3A;
+    border: 1px solid #1E3A5F;
+    border-radius: 10px;
+    padding: 18px 20px;
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
+  }}
+  .confirm-title {{
+    margin: 0 0 6px;
+    font-size: 15.5px;
+    font-weight: 700;
+    color: #F8FAFC;
+  }}
+  .confirm-body {{
+    margin: 0 0 16px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #CBD5E1;
+  }}
+  .confirm-actions {{
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }}
 </style>
 </head>
 <body>
@@ -560,7 +604,7 @@ fn build_html(cfg: &CliArgs) -> String {
         <h1>Markdown Viewer</h1>
         <p id="subtitle"></p>
       </div>
-      <button class="header-close" type="button" aria-label="Close" onclick="cancelSetup()">&#x2715;</button>
+      <button class="header-close" type="button" aria-label="Close" onclick="requestCancel()">&#x2715;</button>
     </div>
 
     <!-- Install Page 1: Language -->
@@ -631,10 +675,22 @@ fn build_html(cfg: &CliArgs) -> String {
     <div class="footer">
       <button id="btn-back" class="btn-secondary hidden" type="button" onclick="goBack()">&lt; Back</button>
       <div class="footer-right">
-        <button id="btn-cancel" class="btn-secondary" type="button" onclick="cancelSetup()">Cancel</button>
+        <button id="btn-cancel" class="btn-secondary" type="button" onclick="requestCancel()">Cancel</button>
         <button id="btn-next" class="btn-primary hidden" type="button" onclick="goNext()">Next &gt;</button>
         <button id="btn-install" class="btn-primary hidden" type="button" onclick="confirmInstall()">Install</button>
         <button id="btn-uninstall" class="btn-danger hidden" type="button" onclick="confirmUninstall()">Uninstall</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cancel Confirmation Overlay -->
+  <div id="confirm-overlay" class="confirm-backdrop hidden" onclick="if(event.target===this) dismissCancel()">
+    <div class="confirm-card" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <h2 id="confirm-title" class="confirm-title">Cancel setup?</h2>
+      <p id="confirm-body" class="confirm-body">Are you sure you want to cancel the installation?</p>
+      <div class="confirm-actions">
+        <button id="btn-confirm-continue" class="btn-secondary" type="button" onclick="dismissCancel()">Continue</button>
+        <button id="btn-confirm-yes" class="btn-danger" type="button" onclick="cancelSetup()">Yes, cancel</button>
       </div>
     </div>
   </div>
@@ -671,7 +727,13 @@ fn build_html(cfg: &CliArgs) -> String {
       cancel: "Cancel",
       next: "Next >",
       install: "Install",
-      uninstall: "Uninstall"
+      uninstall: "Uninstall",
+      cancelInstallTitle: "Cancel setup?",
+      cancelInstallBody: "Are you sure you want to cancel the installation?",
+      cancelUninstallTitle: "Cancel uninstall?",
+      cancelUninstallBody: "Are you sure you want to cancel?",
+      confirmContinue: "Continue",
+      confirmYesCancel: "Yes, cancel"
     }},
     fr: {{
       setupSubtitle: `v${{VERSION}} — Installation Windows`,
@@ -694,7 +756,13 @@ fn build_html(cfg: &CliArgs) -> String {
       cancel: "Annuler",
       next: "Suivant >",
       install: "Installer",
-      uninstall: "Désinstaller"
+      uninstall: "Désinstaller",
+      cancelInstallTitle: "Annuler l'installation ?",
+      cancelInstallBody: "Êtes-vous sûr de vouloir annuler l'installation ?",
+      cancelUninstallTitle: "Annuler la désinstallation ?",
+      cancelUninstallBody: "Êtes-vous sûr de vouloir annuler ?",
+      confirmContinue: "Continuer",
+      confirmYesCancel: "Oui, annuler"
     }}
   }};
 
@@ -742,6 +810,10 @@ fn build_html(cfg: &CliArgs) -> String {
     btnNext.textContent = t.next;
     btnInstall.textContent = t.install;
     btnUninstall.textContent = t.uninstall;
+    document.getElementById("confirm-title").textContent = MODE === "uninstall" ? t.cancelUninstallTitle : t.cancelInstallTitle;
+    document.getElementById("confirm-body").textContent = MODE === "uninstall" ? t.cancelUninstallBody : t.cancelInstallBody;
+    document.getElementById("btn-confirm-continue").textContent = t.confirmContinue;
+    document.getElementById("btn-confirm-yes").textContent = t.confirmYesCancel;
     scopeSummary.textContent = scope === "all" ? t.scopeSummaryAll : t.scopeSummaryCurrent;
   }}
 
@@ -752,6 +824,7 @@ fn build_html(cfg: &CliArgs) -> String {
 
   function closeLangMenu() {{
     langMenu.classList.add("hidden");
+    langDropdown.classList.remove("is-open");
     langTrigger.classList.remove("open");
     langTrigger.setAttribute("aria-expanded", "false");
   }}
@@ -763,6 +836,7 @@ fn build_html(cfg: &CliArgs) -> String {
       closeLangMenu();
     }} else {{
       langMenu.classList.remove("hidden");
+      langDropdown.classList.add("is-open");
       langTrigger.classList.add("open");
       langTrigger.setAttribute("aria-expanded", "true");
     }}
@@ -779,9 +853,24 @@ fn build_html(cfg: &CliArgs) -> String {
     }}
   }});
 
+  const confirmOverlay = document.getElementById("confirm-overlay");
+
+  function requestCancel() {{
+    closeLangMenu();
+    confirmOverlay.classList.remove("hidden");
+  }}
+
+  function dismissCancel() {{
+    confirmOverlay.classList.add("hidden");
+  }}
+
   document.addEventListener("keydown", (event) => {{
     if (event.key === "Escape") {{
-      closeLangMenu();
+      if (!confirmOverlay.classList.contains("hidden")) {{
+        dismissCancel();
+      }} else {{
+        closeLangMenu();
+      }}
     }}
   }});
 
