@@ -173,6 +173,12 @@ enum IpcMessage {
         scope: String,
         dir: String,
         language: String,
+        #[serde(default)]
+        desktop_shortcut: bool,
+        #[serde(default)]
+        startmenu_shortcut: bool,
+        #[serde(default)]
+        run_app: bool,
     },
     #[serde(rename = "cancel")]
     Cancel,
@@ -189,11 +195,20 @@ fn write_response(
     scope: &str,
     dir: &str,
     language: &str,
+    desktop_shortcut: bool,
+    startmenu_shortcut: bool,
+    run_app: bool,
 ) {
     if let Some(ref p) = path {
         let content = format!(
-            "action={}\nscope={}\ndir={}\nlanguage={}\n",
-            action, scope, dir, language
+            "action={}\nscope={}\ndir={}\nlanguage={}\ndesktop_shortcut={}\nstartmenu_shortcut={}\nrun_app={}\n",
+            action,
+            scope,
+            dir,
+            language,
+            if desktop_shortcut { "1" } else { "0" },
+            if startmenu_shortcut { "1" } else { "0" },
+            if run_app { "1" } else { "0" }
         );
         let _ = fs::write(p, content);
     }
@@ -498,9 +513,37 @@ fn build_html(cfg: &CliArgs) -> String {
     color: #E2E8F0;
   }}
   .meta-note {{
-    margin: 12px 0 0;
+    margin: 10px 0 0;
     font-size: 12px;
     color: #94A3B8;
+  }}
+  .checkbox-list {{
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }}
+  .checkbox-item {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: #132647;
+    border: 1px solid #1F3A66;
+    border-radius: 8px;
+    font-size: 13px;
+    color: #E2E8F0;
+    cursor: pointer;
+  }}
+  .checkbox-item:hover {{
+    border-color: #2B4F82;
+    background: #162E57;
+  }}
+  .checkbox-item input[type="checkbox"] {{
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: #38BDF8;
+    cursor: pointer;
   }}
   .uninstall-heading {{
     margin: 0 0 12px;
@@ -554,6 +597,16 @@ fn build_html(cfg: &CliArgs) -> String {
   }}
   .btn-danger:hover {{
     background: #F87171;
+  }}
+  .btn-danger-muted {{
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    color: #FCA5A5;
+  }}
+  .btn-danger-muted:hover {{
+    background: rgba(239, 68, 68, 0.24);
+    border-color: rgba(239, 68, 68, 0.55);
+    color: #FEE2E2;
   }}
   .hidden {{
     display: none !important;
@@ -662,6 +715,25 @@ fn build_html(cfg: &CliArgs) -> String {
       </div>
     </div>
 
+    <!-- Install Page 4: Shortcuts & Launch -->
+    <div id="page-options" class="content hidden">
+      <div id="options-title" class="section-title">Installation Options</div>
+      <div class="checkbox-list">
+        <label class="checkbox-item">
+          <input id="chk-desktop" type="checkbox" checked />
+          <span id="lbl-desktop">Create desktop shortcut</span>
+        </label>
+        <label class="checkbox-item">
+          <input id="chk-startmenu" type="checkbox" checked />
+          <span id="lbl-startmenu">Create Start Menu shortcut</span>
+        </label>
+        <label class="checkbox-item">
+          <input id="chk-run" type="checkbox" checked />
+          <span id="lbl-run">Launch Markdown Viewer after installation</span>
+        </label>
+      </div>
+    </div>
+
     <!-- Uninstall Page -->
     <div id="page-uninstall" class="content hidden">
       <div class="card">
@@ -689,7 +761,7 @@ fn build_html(cfg: &CliArgs) -> String {
       <h2 id="confirm-title" class="confirm-title">Cancel setup?</h2>
       <p id="confirm-body" class="confirm-body">Are you sure you want to cancel the installation?</p>
       <div class="confirm-actions">
-        <button id="btn-confirm-yes" class="btn-secondary" type="button" onclick="cancelSetup()">Yes, quit</button>
+        <button id="btn-confirm-yes" class="btn-danger-muted" type="button" onclick="cancelSetup()">Yes, quit</button>
         <button id="btn-confirm-continue" class="btn-primary" type="button" onclick="dismissCancel()">Continue</button>
       </div>
     </div>
@@ -718,6 +790,10 @@ fn build_html(cfg: &CliArgs) -> String {
       allDesc: "Installs for everyone on this computer in Program Files.",
       dirLabel: "Install Location",
       browse: "Browse...",
+      optionsTitle: "Installation Options",
+      chkDesktop: "Create desktop shortcut",
+      chkStartMenu: "Create Start Menu shortcut",
+      chkRun: "Launch Markdown Viewer after installation",
       scopeSummaryCurrent: "Scope: Current user (Recommended)",
       scopeSummaryAll: "Scope: All users (Administrator)",
       uninstallHeading: "Uninstall Markdown Viewer?",
@@ -747,6 +823,10 @@ fn build_html(cfg: &CliArgs) -> String {
       allDesc: "Installe pour tous les utilisateurs dans Program Files.",
       dirLabel: "Dossier d'installation",
       browse: "Parcourir...",
+      optionsTitle: "Options d'installation",
+      chkDesktop: "Créer un raccourci sur le Bureau",
+      chkStartMenu: "Créer un raccourci dans le menu Démarrer",
+      chkRun: "Lancer Markdown Viewer après l'installation",
       scopeSummaryCurrent: "Portée : Utilisateur actuel (Recommandé)",
       scopeSummaryAll: "Portée : Tous les utilisateurs (Administrateur)",
       uninstallHeading: "Désinstaller Markdown Viewer ?",
@@ -770,6 +850,7 @@ fn build_html(cfg: &CliArgs) -> String {
   const pageLang = document.getElementById("page-lang");
   const pageScope = document.getElementById("page-scope");
   const pageDir = document.getElementById("page-dir");
+  const pageOptions = document.getElementById("page-options");
   const pageUninstall = document.getElementById("page-uninstall");
   const btnBack = document.getElementById("btn-back");
   const btnCancel = document.getElementById("btn-cancel");
@@ -802,6 +883,10 @@ fn build_html(cfg: &CliArgs) -> String {
     document.getElementById("scope-all-desc").textContent = t.allDesc;
     document.getElementById("dir-label").textContent = t.dirLabel;
     document.getElementById("btn-browse").textContent = t.browse;
+    document.getElementById("options-title").textContent = t.optionsTitle;
+    document.getElementById("lbl-desktop").textContent = t.chkDesktop;
+    document.getElementById("lbl-startmenu").textContent = t.chkStartMenu;
+    document.getElementById("lbl-run").textContent = t.chkRun;
     document.getElementById("uninstall-heading").textContent = t.uninstallHeading;
     document.getElementById("uninstall-label").textContent = t.uninstallLabel;
     document.getElementById("uninstall-status").textContent = t.uninstallStatus;
@@ -897,10 +982,11 @@ fn build_html(cfg: &CliArgs) -> String {
     pageLang.classList.toggle("hidden", page !== 1);
     pageScope.classList.toggle("hidden", page !== 2);
     pageDir.classList.toggle("hidden", page !== 3);
+    pageOptions.classList.toggle("hidden", page !== 4);
     pageUninstall.classList.add("hidden");
     btnBack.classList.toggle("hidden", page === 1);
-    btnNext.classList.toggle("hidden", page === 3);
-    btnInstall.classList.toggle("hidden", page !== 3);
+    btnNext.classList.toggle("hidden", page === 4);
+    btnInstall.classList.toggle("hidden", page !== 4);
     btnUninstall.classList.add("hidden");
     if (page === 3 && !dirInput.value.trim()) {{
       dirInput.value = defaultDirFor(scope);
@@ -909,7 +995,7 @@ fn build_html(cfg: &CliArgs) -> String {
   }}
 
   function goNext() {{
-    if (currentPage < 3) {{
+    if (currentPage < 4) {{
       showInstallPage(currentPage + 1);
     }}
   }}
@@ -933,11 +1019,32 @@ fn build_html(cfg: &CliArgs) -> String {
 
   function confirmInstall() {{
     const dir = dirInput.value.trim() || defaultDirFor(scope);
-    send({{ type: "confirm", action: "install", scope, dir, language: lang }});
+    const desktop_shortcut = document.getElementById("chk-desktop").checked;
+    const startmenu_shortcut = document.getElementById("chk-startmenu").checked;
+    const run_app = document.getElementById("chk-run").checked;
+    send({{
+      type: "confirm",
+      action: "install",
+      scope,
+      dir,
+      language: lang,
+      desktop_shortcut,
+      startmenu_shortcut,
+      run_app
+    }});
   }}
 
   function confirmUninstall() {{
-    send({{ type: "confirm", action: "uninstall", scope, dir: uninstallDirInput.value, language: lang }});
+    send({{
+      type: "confirm",
+      action: "uninstall",
+      scope,
+      dir: uninstallDirInput.value,
+      language: lang,
+      desktop_shortcut: false,
+      startmenu_shortcut: false,
+      run_app: false
+    }});
   }}
 
   function cancelSetup() {{
@@ -1034,7 +1141,7 @@ fn main() {
                 ..
             } => {
                 if !responded {
-                    write_response(&response_file, "cancel", "", "", "");
+                    write_response(&response_file, "cancel", "", "", "", false, false, false);
                 }
                 *control_flow = ControlFlow::Exit;
             }
@@ -1077,14 +1184,26 @@ fn main() {
                             scope,
                             dir,
                             language,
+                            desktop_shortcut,
+                            startmenu_shortcut,
+                            run_app,
                         } => {
                             responded = true;
-                            write_response(&response_file, &action, &scope, &dir, &language);
+                            write_response(
+                                &response_file,
+                                &action,
+                                &scope,
+                                &dir,
+                                &language,
+                                desktop_shortcut,
+                                startmenu_shortcut,
+                                run_app,
+                            );
                             *control_flow = ControlFlow::Exit;
                         }
                         IpcMessage::Cancel => {
                             responded = true;
-                            write_response(&response_file, "cancel", "", "", "");
+                            write_response(&response_file, "cancel", "", "", "", false, false, false);
                             *control_flow = ControlFlow::Exit;
                         }
                     }

@@ -96,6 +96,9 @@ Var GuiAction
 Var GuiScope
 Var GuiDir
 Var GuiLanguage
+Var GuiDesktopShortcut
+Var GuiStartMenuShortcut
+Var GuiRunApp
 Var GuiExitCode
 
 # additional plugins
@@ -899,19 +902,24 @@ Section Install
   ${EndIf}
 
   ; Create start menu shortcut
-  !if "${STARTMENUFOLDER}" != ""
-    !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
+  ${If} $UseModernGui <> 1
+  ${OrIf} $GuiStartMenuShortcut == "1"
+    !if "${STARTMENUFOLDER}" != ""
+      !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
+        Call CreateOrUpdateStartMenuShortcut
+      !insertmacro MUI_STARTMENU_WRITE_END
+    !else
+      StrCpy $AppStartMenuFolder ""
       Call CreateOrUpdateStartMenuShortcut
-    !insertmacro MUI_STARTMENU_WRITE_END
-  !else
-    StrCpy $AppStartMenuFolder ""
-    Call CreateOrUpdateStartMenuShortcut
-  !endif
+    !endif
+  ${EndIf}
 
-  ; Create desktop shortcut for silent and passive installers
-  ; because finish page will be skipped
+  ; Create desktop shortcut for silent/passive installers or when checked in modern GUI
   ${If} $PassiveMode = 1
   ${OrIf} ${Silent}
+    Call CreateOrUpdateDesktopShortcut
+  ${ElseIf} $UseModernGui = 1
+  ${AndIf} $GuiDesktopShortcut == "1"
     Call CreateOrUpdateDesktopShortcut
   ${EndIf}
 
@@ -919,8 +927,9 @@ Section Install
     !insertmacro NSIS_HOOK_POSTINSTALL
   !endif
 
-  ; Auto close this page for passive mode
+  ; Auto close this page for passive mode or modern WebView2 GUI
   ${If} $PassiveMode = 1
+  ${OrIf} $UseModernGui = 1
     SetAutoClose true
   ${EndIf}
 SectionEnd
@@ -940,6 +949,9 @@ Function .onInstSuccess
       ${GetOptions} $CMDLINE "/ARGS" $LaunchArgs
       nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$LaunchArgs"
     ${EndIf}
+  ${ElseIf} $UseModernGui = 1
+  ${AndIf} $GuiRunApp == "1"
+    nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
   ${EndIf}
 FunctionEnd
 
@@ -1101,9 +1113,10 @@ Section Uninstall
     !insertmacro NSIS_HOOK_POSTUNINSTALL
   !endif
 
-  ; Auto close if passive mode or updating
+  ; Auto close if passive mode, updating, or modern WebView2 GUI
   ${If} $PassiveMode = 1
   ${OrIf} $UpdateMode = 1
+  ${OrIf} $UseModernGui = 1
     SetAutoClose true
   ${EndIf}
 SectionEnd
@@ -1164,6 +1177,9 @@ FunctionEnd
   StrCpy $GuiScope ""
   StrCpy $GuiDir ""
   StrCpy $GuiLanguage ""
+  StrCpy $GuiDesktopShortcut "1"
+  StrCpy $GuiStartMenuShortcut "1"
+  StrCpy $GuiRunApp "1"
   ClearErrors
   FileOpen $1 "$Webview2TempDir\response.txt" r
   ${If} $1 != ""
@@ -1188,6 +1204,21 @@ FunctionEnd
             StrCpy $3 $2 9
             ${If} $3 == "language="
               StrCpy $GuiLanguage $2 "" 9
+            ${Else}
+              StrCpy $3 $2 17
+              ${If} $3 == "desktop_shortcut="
+                StrCpy $GuiDesktopShortcut $2 "" 17
+              ${Else}
+                StrCpy $3 $2 19
+                ${If} $3 == "startmenu_shortcut="
+                  StrCpy $GuiStartMenuShortcut $2 "" 19
+                ${Else}
+                  StrCpy $3 $2 8
+                  ${If} $3 == "run_app="
+                    StrCpy $GuiRunApp $2 "" 8
+                  ${EndIf}
+                ${EndIf}
+              ${EndIf}
             ${EndIf}
           ${EndIf}
         ${EndIf}
@@ -1359,7 +1390,10 @@ FunctionEnd
 
 Function ${UNPREFIX}StyleInstFilesDark
   ${If} $UseModernGui = 1
-    ShowWindow $HWNDPARENT 5
+    ShowWindow $HWNDPARENT 0
+    HideWindow
+    SetAutoClose true
+    Return
   ${EndIf}
   Call ${UNPREFIX}StyleChildControlsDark
 FunctionEnd
