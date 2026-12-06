@@ -73,7 +73,10 @@ fn parse_args() -> CliArgs {
             }
             "--language" => {
                 if let Some(v) = args.next() {
-                    if v == "fr" || v == "en" {
+                    if matches!(
+                        v.as_str(),
+                        "en" | "fr" | "de" | "es" | "pl" | "it" | "pt" | "nl"
+                    ) {
                         cfg.default_language = v;
                     }
                 }
@@ -361,6 +364,8 @@ fn build_html(cfg: &CliArgs) -> String {
     top: 100%;
     left: 0;
     width: 100%;
+    max-height: 210px;
+    overflow-y: auto;
     background: #132647;
     border: 1.5px solid #38BDF8;
     border-top: none;
@@ -375,6 +380,7 @@ fn build_html(cfg: &CliArgs) -> String {
   .dropdown-option {{
     width: 100%;
     height: 34px;
+    flex-shrink: 0;
     padding: 0 10px;
     border-radius: 6px;
     background: transparent;
@@ -673,6 +679,30 @@ fn build_html(cfg: &CliArgs) -> String {
             <span>Fran&#x00e7;ais</span>
             <span class="dropdown-check">&#x2713;</span>
           </button>
+          <button id="lang-opt-de" type="button" class="dropdown-option" role="option" onclick="chooseLanguage('de')">
+            <span>Deutsch</span>
+            <span class="dropdown-check">&#x2713;</span>
+          </button>
+          <button id="lang-opt-es" type="button" class="dropdown-option" role="option" onclick="chooseLanguage('es')">
+            <span>Espa&#x00f1;ol</span>
+            <span class="dropdown-check">&#x2713;</span>
+          </button>
+          <button id="lang-opt-pl" type="button" class="dropdown-option" role="option" onclick="chooseLanguage('pl')">
+            <span>Polski</span>
+            <span class="dropdown-check">&#x2713;</span>
+          </button>
+          <button id="lang-opt-it" type="button" class="dropdown-option" role="option" onclick="chooseLanguage('it')">
+            <span>Italiano</span>
+            <span class="dropdown-check">&#x2713;</span>
+          </button>
+          <button id="lang-opt-pt" type="button" class="dropdown-option" role="option" onclick="chooseLanguage('pt')">
+            <span>Portugu&#x00ea;s</span>
+            <span class="dropdown-check">&#x2713;</span>
+          </button>
+          <button id="lang-opt-nl" type="button" class="dropdown-option" role="option" onclick="chooseLanguage('nl')">
+            <span>Nederlands</span>
+            <span class="dropdown-check">&#x2713;</span>
+          </button>
         </div>
       </div>
       <p id="lang-note" class="meta-note">Select the language for setup and Markdown Viewer.</p>
@@ -768,8 +798,20 @@ fn build_html(cfg: &CliArgs) -> String {
   const VERSION = {version_json};
   const DEFAULT_USER_DIR = {user_dir_json};
   const DEFAULT_ALL_DIR = {all_dir_json};
+  const LANG_LABELS = {{
+    en: "English",
+    fr: "Français",
+    de: "Deutsch",
+    es: "Español",
+    pl: "Polski",
+    it: "Italiano",
+    pt: "Português",
+    nl: "Nederlands"
+  }};
+  const SUPPORTED_LANGS = Object.keys(LANG_LABELS);
   let scope = {scope_json} === "all" ? "all" : "current";
-  let lang = {lang_json} === "fr" ? "fr" : "en";
+  const initialLang = {lang_json};
+  let lang = Object.prototype.hasOwnProperty.call(LANG_LABELS, initialLang) ? initialLang : "en";
   let currentPage = 1;
   let customDirEdited = false;
 
@@ -839,6 +881,204 @@ fn build_html(cfg: &CliArgs) -> String {
       cancelUninstallBody: "Êtes-vous sûr de vouloir annuler ?",
       confirmContinue: "Continuer",
       confirmYesCancel: "Oui, quitter"
+    }},
+    de: {{
+      setupSubtitle: `v${{VERSION}} — Windows-Installation`,
+      uninstallSubtitle: `v${{VERSION}} — Deinstallation`,
+      langTitle: "Sprache wählen",
+      langNote: "Wählen Sie die Sprache für die Installation und Markdown Viewer.",
+      scopeTitle: "Installationsbereich wählen",
+      currentLabel: "Aktueller Benutzer (Empfohlen)",
+      currentDesc: "Nur für Ihr Benutzerkonto installieren. Keine Administratorrechte erforderlich.",
+      allLabel: "Alle Benutzer (Administrator)",
+      allDesc: "Für alle Benutzer dieses Computers in Program Files installieren.",
+      dirLabel: "Installationsordner",
+      browse: "Durchsuchen...",
+      optionsTitle: "Installationsoptionen",
+      chkDesktop: "Desktopverknüpfung erstellen",
+      chkStartMenu: "Startmenü-Verknüpfung erstellen",
+      chkRun: "Markdown Viewer nach der Installation starten",
+      scopeSummaryCurrent: "Bereich: Aktueller Benutzer (Empfohlen)",
+      scopeSummaryAll: "Bereich: Alle Benutzer (Administrator)",
+      uninstallHeading: "Markdown Viewer deinstallieren?",
+      uninstallLabel: "Installationsort:",
+      uninstallStatus: "Status: Bereit zum Entfernen von Anwendungsdateien und Verknüpfungen.",
+      back: "< Zurück",
+      cancel: "Abbrechen",
+      next: "Weiter >",
+      install: "Installieren",
+      uninstall: "Deinstallieren",
+      cancelInstallTitle: "Installation abbrechen?",
+      cancelInstallBody: "Möchten Sie die Installation wirklich abbrechen?",
+      cancelUninstallTitle: "Deinstallation abbrechen?",
+      cancelUninstallBody: "Möchten Sie wirklich abbrechen?",
+      confirmContinue: "Fortfahren",
+      confirmYesCancel: "Ja, beenden"
+    }},
+    es: {{
+      setupSubtitle: `v${{VERSION}} — Instalación para Windows`,
+      uninstallSubtitle: `v${{VERSION}} — Desinstalación`,
+      langTitle: "Elegir idioma",
+      langNote: "Seleccione el idioma para la instalación y Markdown Viewer.",
+      scopeTitle: "Elegir ámbito de instalación",
+      currentLabel: "Usuario actual (Recomendado)",
+      currentDesc: "Se instala solo para su cuenta. No se requieren permisos de administrador.",
+      allLabel: "Todos los usuarios (Administrador)",
+      allDesc: "Se instala para todos los usuarios de este equipo en Program Files.",
+      dirLabel: "Carpeta de instalación",
+      browse: "Examinar...",
+      optionsTitle: "Opciones de instalación",
+      chkDesktop: "Crear acceso directo en el Escritorio",
+      chkStartMenu: "Crear acceso directo en el menú Inicio",
+      chkRun: "Iniciar Markdown Viewer después de la instalación",
+      scopeSummaryCurrent: "Ámbito: Usuario actual (Recomendado)",
+      scopeSummaryAll: "Ámbito: Todos los usuarios (Administrador)",
+      uninstallHeading: "¿Desinstalar Markdown Viewer?",
+      uninstallLabel: "Ubicación instalada:",
+      uninstallStatus: "Estado: Listo para eliminar los archivos de la aplicación y los accesos directos.",
+      back: "< Atrás",
+      cancel: "Cancelar",
+      next: "Siguiente >",
+      install: "Instalar",
+      uninstall: "Desinstalar",
+      cancelInstallTitle: "¿Cancelar la instalación?",
+      cancelInstallBody: "¿Seguro que desea cancelar la instalación?",
+      cancelUninstallTitle: "¿Cancelar la desinstalación?",
+      cancelUninstallBody: "¿Seguro que desea cancelar?",
+      confirmContinue: "Continuar",
+      confirmYesCancel: "Sí, salir"
+    }},
+    pl: {{
+      setupSubtitle: `v${{VERSION}} — Instalacja Windows`,
+      uninstallSubtitle: `v${{VERSION}} — Odinstalowywanie`,
+      langTitle: "Wybierz język",
+      langNote: "Wybierz język instalatora oraz aplikacji Markdown Viewer.",
+      scopeTitle: "Wybierz zakres instalacji",
+      currentLabel: "Bieżący użytkownik (Zalecane)",
+      currentDesc: "Instaluje tylko dla Twojego konta. Uprawnienia administratora nie są wymagane.",
+      allLabel: "Wszyscy użytkownicy (Administrator)",
+      allDesc: "Instaluje dla wszystkich użytkowników tego komputera w folderze Program Files.",
+      dirLabel: "Folder instalacji",
+      browse: "Przeglądaj...",
+      optionsTitle: "Opcje instalacji",
+      chkDesktop: "Utwórz skrót na Pulpicie",
+      chkStartMenu: "Utwórz skrót w menu Start",
+      chkRun: "Uruchom Markdown Viewer po instalacji",
+      scopeSummaryCurrent: "Zakres: Bieżący użytkownik (Zalecane)",
+      scopeSummaryAll: "Zakres: Wszyscy użytkownicy (Administrator)",
+      uninstallHeading: "Odinstalować Markdown Viewer?",
+      uninstallLabel: "Lokalizacja instalacji:",
+      uninstallStatus: "Status: Gotowy do usunięcia plików aplikacji i skrótów.",
+      back: "< Wstecz",
+      cancel: "Anuluj",
+      next: "Dalej >",
+      install: "Zainstaluj",
+      uninstall: "Odinstaluj",
+      cancelInstallTitle: "Anulować instalację?",
+      cancelInstallBody: "Czy na pewno chcesz anulować instalację?",
+      cancelUninstallTitle: "Anulować odinstalowywanie?",
+      cancelUninstallBody: "Czy na pewno chcesz anulować?",
+      confirmContinue: "Kontynuuj",
+      confirmYesCancel: "Tak, zakończ"
+    }},
+    it: {{
+      setupSubtitle: `v${{VERSION}} — Installazione Windows`,
+      uninstallSubtitle: `v${{VERSION}} — Disinstallazione`,
+      langTitle: "Scegli lingua",
+      langNote: "Seleziona la lingua per l'installazione e per Markdown Viewer.",
+      scopeTitle: "Scegli l'ambito di installazione",
+      currentLabel: "Utente corrente (Consigliato)",
+      currentDesc: "Installa solo per il tuo account. Non sono richiesti privilegi di amministratore.",
+      allLabel: "Tutti gli utenti (Amministratore)",
+      allDesc: "Installa per tutti gli utenti di questo computer in Program Files.",
+      dirLabel: "Cartella di installazione",
+      browse: "Sfoglia...",
+      optionsTitle: "Opzioni di installazione",
+      chkDesktop: "Crea collegamento sul Desktop",
+      chkStartMenu: "Crea collegamento nel menu Start",
+      chkRun: "Avvia Markdown Viewer al termine dell'installazione",
+      scopeSummaryCurrent: "Ambito: Utente corrente (Consigliato)",
+      scopeSummaryAll: "Ambito: Tutti gli utenti (Amministratore)",
+      uninstallHeading: "Disinstallare Markdown Viewer?",
+      uninstallLabel: "Percorso di installazione:",
+      uninstallStatus: "Stato: Pronto a rimuovere i file dell'applicazione e i collegamenti.",
+      back: "< Indietro",
+      cancel: "Annulla",
+      next: "Avanti >",
+      install: "Installa",
+      uninstall: "Disinstalla",
+      cancelInstallTitle: "Annullare l'installazione?",
+      cancelInstallBody: "Vuoi davvero annullare l'installazione?",
+      cancelUninstallTitle: "Annullare la disinstallazione?",
+      cancelUninstallBody: "Vuoi davvero annullare?",
+      confirmContinue: "Continua",
+      confirmYesCancel: "Sì, esci"
+    }},
+    pt: {{
+      setupSubtitle: `v${{VERSION}} — Instalação no Windows`,
+      uninstallSubtitle: `v${{VERSION}} — Desinstalação`,
+      langTitle: "Escolher idioma",
+      langNote: "Selecione o idioma da instalação e do Markdown Viewer.",
+      scopeTitle: "Escolher tipo de instalação",
+      currentLabel: "Usuário atual (Recomendado)",
+      currentDesc: "Instala apenas para sua conta. Não requer privilégios de administrador.",
+      allLabel: "Todos os usuários (Administrador)",
+      allDesc: "Instala para todos neste computador em Program Files.",
+      dirLabel: "Pasta de instalação",
+      browse: "Procurar...",
+      optionsTitle: "Opções de instalação",
+      chkDesktop: "Criar atalho na Área de Trabalho",
+      chkStartMenu: "Criar atalho no Menu Iniciar",
+      chkRun: "Iniciar o Markdown Viewer após a instalação",
+      scopeSummaryCurrent: "Escopo: Usuário atual (Recomendado)",
+      scopeSummaryAll: "Escopo: Todos os usuários (Administrador)",
+      uninstallHeading: "Desinstalar o Markdown Viewer?",
+      uninstallLabel: "Local de instalação:",
+      uninstallStatus: "Status: Pronto para remover os arquivos do aplicativo e os atalhos.",
+      back: "< Voltar",
+      cancel: "Cancelar",
+      next: "Avançar >",
+      install: "Instalar",
+      uninstall: "Desinstalar",
+      cancelInstallTitle: "Cancelar instalação?",
+      cancelInstallBody: "Tem certeza de que deseja cancelar a instalação?",
+      cancelUninstallTitle: "Cancelar desinstalação?",
+      cancelUninstallBody: "Tem certeza de que deseja cancelar?",
+      confirmContinue: "Continuar",
+      confirmYesCancel: "Sim, sair"
+    }},
+    nl: {{
+      setupSubtitle: `v${{VERSION}} — Windows-installatie`,
+      uninstallSubtitle: `v${{VERSION}} — Verwijderen`,
+      langTitle: "Taal kiezen",
+      langNote: "Selecteer de taal voor de installatie en Markdown Viewer.",
+      scopeTitle: "Installatiebereik kiezen",
+      currentLabel: "Huidige gebruiker (Aanbevolen)",
+      currentDesc: "Installeert alleen voor uw account. Geen administratorrechten vereist.",
+      allLabel: "Alle gebruikers (Administrator)",
+      allDesc: "Installeert voor iedereen op deze computer in Program Files.",
+      dirLabel: "Installatiemap",
+      browse: "Bladeren...",
+      optionsTitle: "Installatieopties",
+      chkDesktop: "Snelkoppeling op het bureaublad maken",
+      chkStartMenu: "Snelkoppeling in het startmenu maken",
+      chkRun: "Markdown Viewer starten na installatie",
+      scopeSummaryCurrent: "Bereik: Huidige gebruiker (Aanbevolen)",
+      scopeSummaryAll: "Bereik: Alle gebruikers (Administrator)",
+      uninstallHeading: "Markdown Viewer verwijderen?",
+      uninstallLabel: "Installatielocatie:",
+      uninstallStatus: "Status: Gereed om toepassingsbestanden en snelkoppelingen te verwijderen.",
+      back: "< Vorige",
+      cancel: "Annuleren",
+      next: "Volgende >",
+      install: "Installeren",
+      uninstall: "Verwijderen",
+      cancelInstallTitle: "Installatie annuleren?",
+      cancelInstallBody: "Weet u zeker dat u de installatie wilt annuleren?",
+      cancelUninstallTitle: "Verwijderen annuleren?",
+      cancelUninstallBody: "Weet u zeker dat u wilt annuleren?",
+      confirmContinue: "Doorgaan",
+      confirmYesCancel: "Ja, afsluiten"
     }}
   }};
 
@@ -956,10 +1196,15 @@ fn build_html(cfg: &CliArgs) -> String {
   }});
 
   function selectLanguage(l) {{
-    lang = l === "fr" ? "fr" : "en";
-    langTriggerLabel.textContent = lang === "fr" ? "Français" : "English";
-    document.getElementById("lang-opt-en").classList.toggle("active", lang === "en");
-    document.getElementById("lang-opt-fr").classList.toggle("active", lang === "fr");
+    lang = Object.prototype.hasOwnProperty.call(LANG_LABELS, l) ? l : "en";
+    document.documentElement.lang = lang;
+    langTriggerLabel.textContent = LANG_LABELS[lang];
+    for (const code of SUPPORTED_LANGS) {{
+      const opt = document.getElementById(`lang-opt-${{code}}`);
+      if (opt) {{
+        opt.classList.toggle("active", lang === code);
+      }}
+    }}
     applyTranslations();
   }}
 
