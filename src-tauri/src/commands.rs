@@ -37,6 +37,17 @@ where
         .collect()
 }
 
+/// Builds an `xdg-open` command with `LD_LIBRARY_PATH` and `LD_PRELOAD` stripped
+/// so AppImage/bundled library paths and preload hooks do not leak into child processes.
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+fn build_xdg_open_command<S: AsRef<std::ffi::OsStr>>(target: S) -> Command {
+    let mut cmd = Command::new("xdg-open");
+    cmd.env_remove("LD_LIBRARY_PATH")
+        .env_remove("LD_PRELOAD")
+        .arg(target);
+    cmd
+}
+
 /// Validates that an external URL uses strictly `http`, `https`, or `mailto`.
 pub fn validate_external_url(raw: &str) -> Result<Url, String> {
     let parsed = Url::parse(raw).map_err(|e| format!("Invalid URL: {e}"))?;
@@ -98,7 +109,7 @@ pub fn open_external_url(url: String) -> Result<(), String> {
     let spawn_result = Command::new("open").arg(target).spawn();
 
     #[cfg(all(unix, not(target_os = "macos")))]
-    let spawn_result = Command::new("xdg-open").arg(target).spawn();
+    let spawn_result = build_xdg_open_command(target).spawn();
 
     spawn_result
         .map(|_| ())
@@ -132,7 +143,9 @@ pub fn reveal_in_folder(path: String) -> Result<(), String> {
             Some(p) if !p.as_os_str().is_empty() => p,
             _ => Path::new("."),
         };
-        Command::new("xdg-open").arg(parent_dir).spawn()
+        let canonical_dir =
+            fs::canonicalize(parent_dir).unwrap_or_else(|_| parent_dir.to_path_buf());
+        build_xdg_open_command(&canonical_dir).spawn()
     };
 
     spawn_result
@@ -220,5 +233,15 @@ mod tests {
 
         #[cfg(target_os = "linux")]
         assert_eq!(is_self_updatable(), std::env::var_os("APPIMAGE").is_some());
+    }
+
+    #[test]
+    fn xdg_open_command_strips_ld_library_path_and_ld_preload() {
+        let cmd = build_xdg_open_command("https://example.com");
+        let envs: Vec<_> = cmd.get_envs().collect();
+        assert!(envs
+            .iter()
+            .any(|(k, v)| *k == "LD_LIBRARY_PATH" && v.is_none()));
+        assert!(envs.iter().any(|(k, v)| *k == "LD_PRELOAD" && v.is_none()));
     }
 }

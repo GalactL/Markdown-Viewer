@@ -283,7 +283,7 @@
 
         {{#if download_bootstrapper}}
         <!-- Download webview bootstrapper mode -->
-        <CustomAction Id='DownloadAndInvokeBootstrapper' Directory="INSTALLDIR" Execute="deferred" ExeCommand='powershell.exe -NoProfile -windowstyle hidden try [\{] [\[]Net.ServicePointManager[\]]::SecurityProtocol = [\[]Net.SecurityProtocolType[\]]::Tls12 [\}] catch [\{][\}]; Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "$env:TEMP\MicrosoftEdgeWebview2Setup.exe" ; Start-Process -FilePath "$env:TEMP\MicrosoftEdgeWebview2Setup.exe" -ArgumentList ({{webview_installer_args}} &apos;/install&apos;) -Wait' Return='check'/>
+        <CustomAction Id='DownloadAndInvokeBootstrapper' Directory="INSTALLDIR" Execute="deferred" Impersonate="no" ExeCommand='[SystemFolder]WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "$ErrorActionPreference = &apos;Stop&apos;; $d = Join-Path $env:TEMP (&apos;mv-wv2-&apos; + [\[]guid[\]]::NewGuid().ToString(&apos;N&apos;)); New-Item -ItemType Directory -Path $d -Force | Out-Null; try [\{] $acl = Get-Acl -LiteralPath $d; $acl.SetAccessRuleProtection($true, $false); $acl.SetAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier(&apos;S-1-5-18&apos;)), &apos;FullControl&apos;, &apos;ContainerInherit,ObjectInherit&apos;, &apos;None&apos;, &apos;Allow&apos;))); $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier(&apos;S-1-5-32-544&apos;)), &apos;FullControl&apos;, &apos;ContainerInherit,ObjectInherit&apos;, &apos;None&apos;, &apos;Allow&apos;))); $id = [\[]System.Security.Principal.WindowsIdentity[\]]::GetCurrent().User; $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($id, &apos;FullControl&apos;, &apos;ContainerInherit,ObjectInherit&apos;, &apos;None&apos;, &apos;Allow&apos;))); Set-Acl -LiteralPath $d -AclObject $acl; try [\{] [\[]Net.ServicePointManager[\]]::SecurityProtocol = [\[]Net.SecurityProtocolType[\]]::Tls12 [\}] catch [\{][\}]; $exe = Join-Path $d &apos;MicrosoftEdgeWebview2Setup.exe&apos;; Invoke-WebRequest -UseBasicParsing -Uri &apos;https://go.microsoft.com/fwlink/p/?LinkId=2124703&apos; -OutFile $exe; $sig = Get-AuthenticodeSignature -FilePath $exe; if ($sig.Status -ne &apos;Valid&apos; -or $sig.SignerCertificate.Subject -notmatch &apos;Microsoft&apos;) [\{] throw &apos;Invalid Authenticode signature on WebView2 bootstrapper&apos; [\}] $p = Start-Process -FilePath $exe -ArgumentList ({{webview_installer_args}} &apos;/install&apos;) -Wait -PassThru; if ($p.ExitCode -ne 0) [\{] exit $p.ExitCode [\}] [\}] finally [\{] Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue [\}]"' Return='check'/>
         <InstallExecuteSequence>
             <Custom Action='DownloadAndInvokeBootstrapper' Before='InstallFinalize'>
                 <![CDATA[NOT(REMOVE OR INSTALLED_WEBVIEW2_VERSION)]]>
@@ -345,7 +345,7 @@
             Directory="INSTALLDIR"
             Execute="commit"
             Impersonate="yes"
-            ExeCommand="powershell.exe -WindowStyle hidden .\install-task.ps1" />
+            ExeCommand='[SystemFolder]WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -WindowStyle hidden -File "[INSTALLDIR]install-task.ps1"' />
         <InstallExecuteSequence>
             <Custom Action='CreateUpdateTask' Before='InstallFinalize'>
                 NOT(REMOVE)
@@ -356,7 +356,7 @@
             Id="DeleteUpdateTask"
             Return="check"
             Directory="INSTALLDIR"
-            ExeCommand="powershell.exe -WindowStyle hidden .\uninstall-task.ps1" />
+            ExeCommand='[SystemFolder]WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -WindowStyle hidden -File "[INSTALLDIR]uninstall-task.ps1"' />
         <InstallExecuteSequence>
             <Custom Action="DeleteUpdateTask" Before='InstallFinalize'>
                 (REMOVE = "ALL") AND NOT UPGRADINGPRODUCTCODE
