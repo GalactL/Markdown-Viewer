@@ -36,7 +36,7 @@ impl Default for CliArgs {
     fn default() -> Self {
         Self {
             mode: "install".to_string(),
-            version: "0.6.1".to_string(),
+            version: "0.6.2".to_string(),
             default_user_dir: String::new(),
             default_all_dir: String::new(),
             default_scope: "current".to_string(),
