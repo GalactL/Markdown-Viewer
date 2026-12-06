@@ -423,6 +423,7 @@ export function App({
     openFile,
     closeTabById,
     selectTab,
+    reorderTab,
     updateContent,
     markSaved,
     setMode,
@@ -1648,6 +1649,7 @@ export function App({
         language={resolvedLanguage}
         onSelectTab={selectTab}
         onCloseTab={handleRequestCloseTab}
+        onReorderTab={reorderTab}
         onTabContextMenu={(tab, position) => {
           setContextMenu({
             x: position.x,

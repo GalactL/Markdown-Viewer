@@ -251,6 +251,28 @@ export function setActiveTab(state: TabsState, id: string): TabsState {
   };
 }
 
+export function reorderTab(
+  state: TabsState,
+  fromId: string,
+  toId: string,
+): TabsState {
+  if (fromId === toId) {
+    return state;
+  }
+  const fromIndex = state.tabs.findIndex((tab) => tab.id === fromId);
+  const toIndex = state.tabs.findIndex((tab) => tab.id === toId);
+  if (fromIndex === -1 || toIndex === -1) {
+    return state;
+  }
+  const nextTabs = [...state.tabs];
+  const [moved] = nextTabs.splice(fromIndex, 1);
+  nextTabs.splice(toIndex, 0, moved);
+  return {
+    ...state,
+    tabs: nextTabs,
+  };
+}
+
 export function setTabMode(
   state: TabsState,
   id: string,
@@ -405,6 +427,10 @@ export function useTabsStore() {
     setState((prev) => setActiveTab(prev, id));
   }, []);
 
+  const reorderTabs = useCallback((fromId: string, toId: string) => {
+    setState((prev) => reorderTab(prev, fromId, toId));
+  }, []);
+
   const updateContent = useCallback((id: string, content: string) => {
     setState((prev) => updateTabContent(prev, id, content));
   }, []);
@@ -449,6 +475,7 @@ export function useTabsStore() {
     openFile,
     closeTabById,
     selectTab,
+    reorderTab: reorderTabs,
     updateContent,
     markSaved,
     setMode,

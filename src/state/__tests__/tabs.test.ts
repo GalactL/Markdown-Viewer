@@ -5,6 +5,7 @@ import {
   createInitialTabsState,
   markTabSaved,
   openFileTab,
+  reorderTab,
   toggleTabMode,
   updateTabContent,
 } from "../tabs.ts";
@@ -170,5 +171,27 @@ describe("tabs state helpers", () => {
 
     state = toggleTabMode(state, tabId);
     expect(state.tabs[0].mode).toBe("reader");
+  });
+
+  it("reorders tabs via reorderTab and ignores no-ops or missing IDs", () => {
+    let state = createInitialTabsState();
+    state = openFileTab(state, { path: "/docs/a.md", name: "a.md", content: "A" });
+    state = openFileTab(state, { path: "/docs/b.md", name: "b.md", content: "B" });
+    state = openFileTab(state, { path: "/docs/c.md", name: "c.md", content: "C" });
+
+    const [a, b, c] = state.tabs;
+
+    // Move first tab to third position
+    const movedRight = reorderTab(state, a.id, c.id);
+    expect(movedRight.tabs.map((t) => t.id)).toEqual([b.id, c.id, a.id]);
+
+    // Move third tab back to first position
+    const movedLeft = reorderTab(movedRight, a.id, b.id);
+    expect(movedLeft.tabs.map((t) => t.id)).toEqual([a.id, b.id, c.id]);
+
+    // No-op for same ID or missing IDs
+    expect(reorderTab(state, a.id, a.id)).toBe(state);
+    expect(reorderTab(state, "missing", b.id)).toBe(state);
+    expect(reorderTab(state, a.id, "missing")).toBe(state);
   });
 });
