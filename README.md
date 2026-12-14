@@ -61,6 +61,8 @@ msiexec /x "Markdown Viewer_0.5.1_x64_en-US.msi" /qn
 
 ### Linux
 
+Download the package matching your CPU architecture (`amd64` / `arm64` for `.deb`, `x86_64` / `aarch64` for `.AppImage`):
+
 - **AppImage (`*.AppImage`)** — Portable, zero-install executable:
   ```bash
   chmod +x Markdown-Viewer_*.AppImage

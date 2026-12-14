@@ -19,6 +19,8 @@ jobs:
             args: "--bundles nsis,msi"
           - platform: ubuntu-22.04
             args: "--bundles appimage,deb"
+          - platform: ubuntu-22.04-arm
+            args: "--bundles appimage,deb"
     runs-on: ${{ matrix.platform }}
     steps:
       - name: Checkout repository
@@ -41,7 +43,7 @@ jobs:
             ./src-tauri/installer-gui -> target
 
       - name: Install Linux system dependencies
-        if: matrix.platform == 'ubuntu-22.04'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -79,7 +81,7 @@ jobs:
           }
 
       - name: Verify Linux packaging tooling
-        if: matrix.platform == 'ubuntu-22.04'
+        if: runner.os == 'Linux'
         run: |
           dpkg-deb --version | head -n 1
           file --version | head -n 1
@@ -159,7 +161,7 @@ jobs:
           Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP "tauri.sign.json") -Force -ErrorAction SilentlyContinue
 
       - name: GPG detach-sign Linux bundles
-        if: matrix.platform == 'ubuntu-22.04'
+        if: runner.os == 'Linux'
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
