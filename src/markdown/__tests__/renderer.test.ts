@@ -187,5 +187,50 @@ describe("markdown renderer pipeline", () => {
     expect(result.html).not.toContain("asset:");
     expect(result.html).not.toContain("etc/passwd");
     expect(result.html).not.toContain("server");
+    expect(result.html).not.toContain("evil.com");
+  });
+
+  it("strips author-supplied asset, tauri, and localhost asset/tauri image URIs", async () => {
+    const resolveLocalImage = vi.fn(
+      (src: string, baseDir?: string) => `asset://localhost/${baseDir}/${src}`,
+    );
+
+    const md = [
+      "![a](asset://localhost/%2Fetc%2Fpasswd)",
+      "![b](tauri://localhost/index.html)",
+      "![c](http://asset.localhost/C%3A%2FWindows%2Fwin.ini)",
+      "![d](https://asset.localhost/secret.png)",
+      "![e](http://tauri.localhost/secret.png)",
+    ].join("\n\n");
+
+    const result = await renderMarkdown(md, {
+      baseDir: "docs",
+      resolveLocalImage,
+    });
+
+    expect(resolveLocalImage).not.toHaveBeenCalled();
+    expect(result.html).not.toContain("asset:");
+    expect(result.html).not.toContain("passwd");
+    expect(result.html).not.toContain("tauri:");
+    expect(result.html).not.toContain("index.html");
+    expect(result.html).not.toContain("asset.localhost");
+    expect(result.html).not.toContain("win.ini");
+    expect(result.html).not.toContain("tauri.localhost");
+    expect(result.html).not.toContain("secret.png");
+    expect(result.html).not.toContain('src="');
+  });
+
+  it("strips traversal and protocol-relative image sources even without resolveLocalImage", async () => {
+    const md = [
+      "![](../../secret.png)",
+      "![](//evil.com/a.png)",
+      "![Remote](https://example.com/photo.png)",
+    ].join("\n\n");
+
+    const result = await renderMarkdown(md);
+
+    expect(result.html).not.toContain("secret.png");
+    expect(result.html).not.toContain("evil.com");
+    expect(result.html).toContain('src="https://example.com/photo.png"');
   });
 });
