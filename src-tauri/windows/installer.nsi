@@ -628,6 +628,47 @@ Function ${UNPREFIX}CreateRestrictedWebview2TempDir
 
   Push 1
 FunctionEnd
+
+!ifdef INSTALLER_GUI_EXE
+Function ${UNPREFIX}CreateWebview2DataDir
+  ${If} $Webview2TempDir == ""
+    Push 0
+    Return
+  ${EndIf}
+
+  ; Protected DACL: SYSTEM, Administrators, Owner Rights, ALL APPLICATION PACKAGES (AC),
+  ; and ALL RESTRICTED APPLICATION PACKAGES (S-1-15-2-2) for elevated WebView2 AppContainer/LPAC child processes
+  StrCpy $2 0
+  System::Call '$SYSDIR\advapi32.dll::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)(A;OICI;GA;;;OW)(A;OICI;GA;;;AC)(A;OICI;GA;;;S-1-15-2-2)", i 1, *p r2r2, p 0) i .r0'
+  ${If} $0 = 0
+  ${OrIf} $2 = 0
+    ${If} $2 != 0
+      System::Call '$SYSDIR\kernel32.dll::LocalFree(p r2)'
+    ${EndIf}
+    Push 0
+    Return
+  ${EndIf}
+
+  IntOp $4 3 * ${NSIS_PTR_SIZE}
+  System::Call '*(i $4, p r2, i 0) p .r3'
+  ${If} $3 = 0
+    System::Call '$SYSDIR\kernel32.dll::LocalFree(p r2)'
+    Push 0
+    Return
+  ${EndIf}
+
+  System::Call '$SYSDIR\kernel32.dll::CreateDirectoryW(w "$Webview2TempDir\wv2-data", p r3) i .r0'
+  System::Free $3
+  System::Call '$SYSDIR\kernel32.dll::LocalFree(p r2)'
+
+  ${If} $0 = 0
+    Push 0
+    Return
+  ${EndIf}
+
+  Push 1
+FunctionEnd
+!endif
 !macroend
 
 !insertmacro DEFINE_TEMPDIR_FUNCS ""
@@ -765,11 +806,91 @@ Function VerifyWebview2Authenticode
   System::Free $2
   System::Free $1
 
-  ${If} $0 = 0
-    Push 1
-  ${Else}
+  ${If} $0 != 0
     Push 0
+    Return
   ${EndIf}
+
+  ; Verify the embedded Authenticode leaf signer certificate belongs to Microsoft Corporation
+  Push $R0
+  Push $R1
+  Push $R2
+
+  StrCpy $R2 0 ; result: 0 = fail, 1 = pass
+  StrCpy $4 0  ; HCERTSTORE
+  StrCpy $5 0  ; HCRYPTMSG
+  StrCpy $6 0  ; PCMSG_SIGNER_INFO buffer
+  StrCpy $9 0  ; PCERT_INFO buffer
+  StrCpy $R0 0 ; PCCERT_CONTEXT
+
+  ; CERT_QUERY_OBJECT_FILE (1), CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED (0x400), CERT_QUERY_FORMAT_FLAG_BINARY (2)
+  System::Call '$SYSDIR\crypt32.dll::CryptQueryObject(i 1, w "$Webview2InstallerPath", i 0x400, i 2, i 0, p 0, p 0, p 0, *p r4r4, *p r5r5, p 0) i .r0'
+  ${If} $0 != 0
+  ${AndIf} $4 != 0
+  ${AndIf} $5 != 0
+    ; Query required buffer size for CMSG_SIGNER_INFO_PARAM (6), signer index 0
+    StrCpy $7 0
+    System::Call '$SYSDIR\crypt32.dll::CryptMsgGetParam(p r5, i 6, i 0, p 0, *i r7r7) i .r0'
+    ${If} $0 != 0
+    ${AndIf} $7 >= 40
+      System::Alloc $7
+      Pop $6
+      ${If} $6 != 0
+        System::Call '$SYSDIR\crypt32.dll::CryptMsgGetParam(p r5, i 6, i 0, p r6, *i r7r7) i .r0'
+        ${If} $0 != 0
+          ; Extract Issuer (cbData, pbData) and SerialNumber (cbData, pbData) from CMSG_SIGNER_INFO.
+          ; First field dwVersion is DWORD (+4 pad on x64 before 8-byte aligned CERT_NAME_BLOB), so `p` matches both x86 and x64.
+          System::Call '*$6(p, i .r1, p .r2, i .r3, p .r8)'
+          ${If} $1 > 0
+          ${AndIf} $2 != 0
+          ${AndIf} $3 > 0
+          ${AndIf} $8 != 0
+            ; Allocate zero-initialized CERT_INFO (112 bytes on x86, 208 bytes on x64) and populate SerialNumber + Issuer
+            System::Alloc 208
+            Pop $9
+            ${If} $9 != 0
+              System::Call '*$9(p 0, i r3, p r8, p 0, i 0, p 0, i r1, p r2)'
+              ; Locate the actual leaf signer certificate in the embedded store by Issuer + SerialNumber
+              ; X509_ASN_ENCODING | PKCS_7_ASN_ENCODING = 0x00010001, CERT_FIND_SUBJECT_CERT = 0x000B0000
+              System::Call '$SYSDIR\crypt32.dll::CertFindCertificateInStore(p r4, i 0x00010001, i 0, i 0x000B0000, p r9, p 0) p .R0'
+              ${If} $R0 != 0
+                ; CERT_NAME_SIMPLE_DISPLAY_TYPE = 4
+                StrCpy $R1 ""
+                System::Call '$SYSDIR\crypt32.dll::CertGetNameStringW(p R0, i 4, i 0, p 0, w .R1, i 256) i .r0'
+                ${If} $0 > 1
+                ${AndIf} $R1 == "Microsoft Corporation"
+                  StrCpy $R2 1
+                ${EndIf}
+              ${EndIf}
+            ${EndIf}
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+
+  ; Cleanup all handles and buffers on every exit path
+  ${If} $R0 != 0
+    System::Call '$SYSDIR\crypt32.dll::CertFreeCertificateContext(p R0)'
+  ${EndIf}
+  ${If} $9 != 0
+    System::Free $9
+  ${EndIf}
+  ${If} $6 != 0
+    System::Free $6
+  ${EndIf}
+  ${If} $5 != 0
+    System::Call '$SYSDIR\crypt32.dll::CryptMsgClose(p r5)'
+  ${EndIf}
+  ${If} $4 != 0
+    System::Call '$SYSDIR\crypt32.dll::CertCloseStore(p r4, i 0)'
+  ${EndIf}
+
+  StrCpy $0 $R2
+  Pop $R2
+  Pop $R1
+  Pop $R0
+  Push $0
 FunctionEnd
 
 Section WebView2
@@ -805,6 +926,7 @@ Section WebView2
 
         StrCpy $Webview2InstallerPath "$Webview2TempDir\MicrosoftEdgeWebview2Setup.exe"
         DetailPrint "$(webview2Downloading)"
+        System::Call '$SYSDIR\wininet.dll::DeleteUrlCacheEntryW(w "${WEBVIEW2BOOTSTRAPPERURL}")'
         System::Call '$SYSDIR\urlmon.dll::URLDownloadToFileW(p 0, w "${WEBVIEW2BOOTSTRAPPERURL}", w "$Webview2InstallerPath", i 0, p 0) i .r0'
         ${If} $0 = 0
           StrCpy $Webview2DownloadResult "success"
@@ -865,9 +987,16 @@ Section WebView2
           ${Else}
             ReadRegStr $EdgeUpdatePath HKLM "SOFTWARE\Microsoft\EdgeUpdate" "path"
           ${EndIf}
-          ${If} $EdgeUpdatePath == ""
-            ReadRegStr $EdgeUpdatePath HKCU "SOFTWARE\Microsoft\EdgeUpdate" "path"
-          ${EndIf}
+          !if "${INSTALLMODE}" == "both"
+            ${If} $EdgeUpdatePath == ""
+            ${AndIf} $MultiUser.InstallMode != "AllUsers"
+              ReadRegStr $EdgeUpdatePath HKCU "SOFTWARE\Microsoft\EdgeUpdate" "path"
+            ${EndIf}
+          !else if "${INSTALLMODE}" != "perMachine"
+            ${If} $EdgeUpdatePath == ""
+              ReadRegStr $EdgeUpdatePath HKCU "SOFTWARE\Microsoft\EdgeUpdate" "path"
+            ${EndIf}
+          !endif
           ${If} $EdgeUpdatePath != ""
             ExecWait '"$EdgeUpdatePath" /install appguid=${WEBVIEW2APPGUID}&needsadmin=true' $Webview2InstallExitCode
             StrCpy $1 "$Webview2InstallExitCode"
@@ -1385,6 +1514,10 @@ Function ${UNPREFIX}StyleGUIInit
     Call ${UNPREFIX}CreateRestrictedWebview2TempDir
     Pop $0
     ${If} $0 = 1
+      Call ${UNPREFIX}CreateWebview2DataDir
+      Pop $0
+    ${EndIf}
+    ${If} $0 = 1
       File "/oname=$Webview2TempDir\installer-gui.exe" "${INSTALLER_GUI_EXE}"
       !if "${UNPREFIX}" == "un."
         StrCpy $8 ""
@@ -1408,9 +1541,9 @@ Function ${UNPREFIX}StyleGUIInit
         ${OrIf} $8 == "it"
         ${OrIf} $8 == "pt"
         ${OrIf} $8 == "nl"
-          StrCpy $9 '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --language "$8" --parent-pid $1 --response-file "$Webview2TempDir\response.txt" --progress-file "$Webview2TempDir\progress.txt"'
+          StrCpy $9 '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --language "$8" --parent-pid $1 --response-file "$Webview2TempDir\response.txt" --progress-file "$Webview2TempDir\progress.txt" --webview-data-dir "$Webview2TempDir\wv2-data"'
         ${Else}
-          StrCpy $9 '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --parent-pid $1 --response-file "$Webview2TempDir\response.txt" --progress-file "$Webview2TempDir\progress.txt"'
+          StrCpy $9 '"$Webview2TempDir\installer-gui.exe" --mode uninstall --version "${VERSION}" --default-user-dir "$INSTDIR" --default-all-dir "$INSTDIR" --parent-pid $1 --response-file "$Webview2TempDir\response.txt" --progress-file "$Webview2TempDir\progress.txt" --webview-data-dir "$Webview2TempDir\wv2-data"'
         ${EndIf}
       !else
         StrCpy $8 "current"
@@ -1427,7 +1560,7 @@ Function ${UNPREFIX}StyleGUIInit
           StrCpy $7 "$PROGRAMFILES32\${PRODUCTNAME}"
         ${EndIf}
         System::Call '$SYSDIR\kernel32.dll::GetCurrentProcessId() i .r1'
-        StrCpy $9 '"$Webview2TempDir\installer-gui.exe" --mode install --version "${VERSION}" --default-user-dir "$LOCALAPPDATA\${PRODUCTNAME}" --default-all-dir "$7" --default-scope "$8" --parent-pid $1 --response-file "$Webview2TempDir\response.txt" --progress-file "$Webview2TempDir\progress.txt"'
+        StrCpy $9 '"$Webview2TempDir\installer-gui.exe" --mode install --version "${VERSION}" --default-user-dir "$LOCALAPPDATA\${PRODUCTNAME}" --default-all-dir "$7" --default-scope "$8" --parent-pid $1 --response-file "$Webview2TempDir\response.txt" --progress-file "$Webview2TempDir\progress.txt" --webview-data-dir "$Webview2TempDir\wv2-data"'
       !endif
       StrCpy $GuiProcessHandle ""
       ${If} ${NSIS_PTR_SIZE} = 8
@@ -1542,6 +1675,7 @@ Function ${UNPREFIX}StyleGUIInit
         ${EndIf}
       ${EndIf}
     ${Else}
+      Call ${UNPREFIX}CleanupWebview2TempDir
       !insertmacro RESTORE_HWNDPARENT_TASKBAR
       ShowWindow $HWNDPARENT 5
     ${EndIf}
