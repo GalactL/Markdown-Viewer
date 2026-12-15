@@ -9,28 +9,22 @@ const WEBKIT_DISABLE_DMABUF_RENDERER: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
 /// Disables WebKitGTK's DMA-BUF renderer by default on Linux unless the user
 /// has already explicitly set `WEBKIT_DISABLE_DMABUF_RENDERER`.
 #[cfg(any(test, target_os = "linux"))]
-fn apply_linux_webkit_env<G, S>(get_env: G, set_env: S)
-where
-    G: FnOnce(&str) -> Option<std::ffi::OsString>,
-    S: FnOnce(&str, &str),
-{
+fn apply_linux_webkit_env(
+    get_env: impl FnOnce(&str) -> Option<std::ffi::OsString>,
+    set_env: impl FnOnce(&str, &str),
+) {
     if get_env(WEBKIT_DISABLE_DMABUF_RENDERER).is_none() {
         set_env(WEBKIT_DISABLE_DMABUF_RENDERER, "1");
     }
 }
 
-#[cfg(target_os = "linux")]
-fn configure_linux_webkit_env() {
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    #[cfg(target_os = "linux")]
     apply_linux_webkit_env(
         |key| std::env::var_os(key),
         |key, value| std::env::set_var(key, value),
     );
-}
-
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    #[cfg(target_os = "linux")]
-    configure_linux_webkit_env();
 
     let initial = commands::collect_initial_files_from_args(std::env::args().skip(1));
 
