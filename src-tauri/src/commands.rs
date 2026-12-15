@@ -37,6 +37,13 @@ pub fn is_allowed_write_ext(path: &Path) -> bool {
             .is_some_and(|ext| ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"))
 }
 
+/// Returns true if a Windows file name contains characters disallowed for file paths,
+/// such as `:` which can address NTFS Alternate Data Streams (e.g. `payload.exe:stream.md`).
+#[cfg(any(test, target_os = "windows"))]
+fn has_disallowed_windows_filename_chars(file_name: &std::ffi::OsStr) -> bool {
+    file_name.to_string_lossy().contains(':')
+}
+
 /// Validates that `path` is a safe, readable file within the size limit and either has an
 /// allowed Markdown extension or matches a canonicalized CLI initial file.
 pub fn validate_read_path(path: &str, initial_files: &[String]) -> Result<PathBuf, String> {
@@ -47,8 +54,28 @@ pub fn validate_read_path(path: &str, initial_files: &[String]) -> Result<PathBu
         return Err("File path cannot contain null bytes".to_string());
     }
 
-    let canonical = fs::canonicalize(Path::new(path))
-        .map_err(|e| format!("Failed to resolve file '{path}': {e}"))?;
+    let raw_path = Path::new(path);
+    #[cfg(target_os = "windows")]
+    if raw_path
+        .file_name()
+        .is_some_and(has_disallowed_windows_filename_chars)
+    {
+        return Err(format!(
+            "File path '{path}' contains disallowed characters in file name"
+        ));
+    }
+
+    let canonical =
+        fs::canonicalize(raw_path).map_err(|e| format!("Failed to resolve file '{path}': {e}"))?;
+    #[cfg(target_os = "windows")]
+    if canonical
+        .file_name()
+        .is_some_and(has_disallowed_windows_filename_chars)
+    {
+        return Err(format!(
+            "File path '{path}' contains disallowed characters in file name"
+        ));
+    }
     let metadata =
         fs::metadata(&canonical).map_err(|e| format!("Failed to inspect file '{path}': {e}"))?;
 
@@ -79,8 +106,8 @@ pub fn validate_read_path(path: &str, initial_files: &[String]) -> Result<PathBu
 }
 
 /// Validates that `path` has an allowed write extension, a valid file name, an existing parent
-/// directory, and if it already exists (including via symlink), resolves to a non-directory
-/// path whose canonical target also has an allowed write extension.
+/// directory, and if it already exists (including via symlink), resolves to a regular file
+/// whose canonical target also has an allowed write extension.
 pub fn validate_write_path(path: &str) -> Result<PathBuf, String> {
     if path.is_empty() {
         return Err("File path cannot be empty".to_string());
@@ -101,6 +128,13 @@ pub fn validate_write_path(path: &str) -> Result<PathBuf, String> {
         .filter(|name| !name.is_empty())
         .ok_or_else(|| format!("Invalid file path '{path}': missing file name"))?;
 
+    #[cfg(target_os = "windows")]
+    if has_disallowed_windows_filename_chars(file_name) {
+        return Err(format!(
+            "Invalid file path '{path}': file name contains disallowed characters"
+        ));
+    }
+
     let parent = match raw_path.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => Path::new("."),
@@ -117,8 +151,19 @@ pub fn validate_write_path(path: &str) -> Result<PathBuf, String> {
             .map_err(|e| format!("Failed to resolve target file '{path}': {e}"))?;
         let target_meta = fs::metadata(&canonical_target)
             .map_err(|e| format!("Failed to inspect target file '{path}': {e}"))?;
-        if target_meta.is_dir() {
-            return Err(format!("Cannot write to '{path}': target is a directory"));
+        if !target_meta.is_file() {
+            return Err(format!(
+                "Cannot write to '{path}': target is not a regular file"
+            ));
+        }
+        #[cfg(target_os = "windows")]
+        if canonical_target
+            .file_name()
+            .is_some_and(has_disallowed_windows_filename_chars)
+        {
+            return Err(format!(
+                "Invalid file path '{path}': resolved target file name contains disallowed characters"
+            ));
         }
         if !is_allowed_write_ext(&canonical_target) {
             return Err(format!(
@@ -129,6 +174,17 @@ pub fn validate_write_path(path: &str) -> Result<PathBuf, String> {
     }
 
     Ok(candidate)
+}
+
+fn normalize_scope_dir(path: &Path) -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        PathBuf::from(strip_windows_verbatim_prefix(&path.to_string_lossy()))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        path.to_path_buf()
+    }
 }
 
 /// Pure helper for reading a validated Markdown file and returning its payload plus parent
@@ -146,13 +202,13 @@ pub fn read_markdown_file_inner(
         .or_else(|| validated.file_name())
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
+    let scope_dir = validated.parent().map(normalize_scope_dir);
     let dir = file_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .or_else(|| validated.parent())
         .map(|p| p.to_string_lossy().into_owned())
+        .or_else(|| scope_dir.as_ref().map(|p| p.to_string_lossy().into_owned()))
         .unwrap_or_default();
-    let scope_dir = validated.parent().map(Path::to_path_buf);
 
     Ok((
         FilePayload {
@@ -170,7 +226,7 @@ pub fn read_markdown_file_inner(
 pub fn write_markdown_file_inner(path: &str, content: &str) -> Result<Option<PathBuf>, String> {
     let validated = validate_write_path(path)?;
     fs::write(&validated, content).map_err(|e| format!("Failed to write file '{path}': {e}"))?;
-    Ok(validated.parent().map(Path::to_path_buf))
+    Ok(validated.parent().map(normalize_scope_dir))
 }
 
 /// Filters CLI arguments for Markdown files (`.md` / `.markdown`) or existing files on disk.
@@ -229,6 +285,63 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
 }
 
 #[cfg(target_os = "windows")]
+struct ComGuard {
+    should_uninit: bool,
+}
+
+#[cfg(target_os = "windows")]
+impl ComGuard {
+    fn init_sta() -> Result<Self, i32> {
+        use std::ffi::c_void;
+        use std::ptr;
+
+        #[link(name = "ole32")]
+        extern "system" {
+            fn CoInitializeEx(pv_reserved: *mut c_void, dw_co_init: u32) -> i32;
+        }
+
+        const COINIT_APARTMENTTHREADED: u32 = 0x2;
+        const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
+        const S_OK: i32 = 0;
+        const S_FALSE: i32 = 1;
+        const RPC_E_CHANGED_MODE: i32 = 0x80010106u32 as i32;
+
+        let hr = unsafe {
+            CoInitializeEx(
+                ptr::null_mut(),
+                COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE,
+            )
+        };
+        if hr == S_OK || hr == S_FALSE {
+            Ok(Self {
+                should_uninit: true,
+            })
+        } else if hr == RPC_E_CHANGED_MODE {
+            Ok(Self {
+                should_uninit: false,
+            })
+        } else {
+            Err(hr)
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.should_uninit {
+            #[link(name = "ole32")]
+            extern "system" {
+                fn CoUninitialize();
+            }
+            unsafe {
+                CoUninitialize();
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
 fn open_url_windows(target: &str) -> Result<(), String> {
     use std::ffi::c_void;
     use std::ptr;
@@ -248,6 +361,13 @@ fn open_url_windows(target: &str) -> Result<(), String> {
     const SW_SHOWNORMAL: i32 = 1;
     let operation: Vec<u16> = "open\0".encode_utf16().collect();
     let file: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+
+    let _com = ComGuard::init_sta().map_err(|hr| {
+        format!(
+            "Failed to initialize COM for opening '{target}': HRESULT 0x{:08x}",
+            hr as u32
+        )
+    })?;
 
     let result = unsafe {
         ShellExecuteW(
@@ -285,12 +405,6 @@ fn reveal_in_folder_windows(target: &Path) -> Result<(), String> {
     use std::ffi::c_void;
     use std::ptr;
 
-    #[link(name = "ole32")]
-    extern "system" {
-        fn CoInitializeEx(pv_reserved: *mut c_void, dw_co_init: u32) -> i32;
-        fn CoUninitialize();
-    }
-
     #[link(name = "shell32")]
     extern "system" {
         fn ILCreateFromPathW(psz_path: *const u16) -> *mut c_void;
@@ -302,12 +416,6 @@ fn reveal_in_folder_windows(target: &Path) -> Result<(), String> {
         ) -> i32;
         fn ILFree(pidl: *mut c_void);
     }
-
-    const COINIT_APARTMENTTHREADED: u32 = 0x2;
-    const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
-    const S_OK: i32 = 0;
-    const S_FALSE: i32 = 1;
-    const RPC_E_CHANGED_MODE: i32 = 0x80010106u32 as i32;
 
     let canonical = fs::canonicalize(target)
         .or_else(|_| {
@@ -326,22 +434,15 @@ fn reveal_in_folder_windows(target: &Path) -> Result<(), String> {
         .chain(std::iter::once(0))
         .collect();
 
-    let hr_init = unsafe {
-        CoInitializeEx(
-            ptr::null_mut(),
-            COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE,
-        )
-    };
-    let should_uninit = hr_init == S_OK || hr_init == S_FALSE;
-    if !should_uninit && hr_init != RPC_E_CHANGED_MODE {
-        return Err(format!(
+    let _com = ComGuard::init_sta().map_err(|hr| {
+        format!(
             "Failed to initialize COM for revealing '{}': HRESULT 0x{:08x}",
             target.display(),
-            hr_init as u32
-        ));
-    }
+            hr as u32
+        )
+    })?;
 
-    let result = unsafe {
+    unsafe {
         let pidl = ILCreateFromPathW(wide_path.as_ptr());
         if pidl.is_null() {
             Err(format!(
@@ -361,15 +462,7 @@ fn reveal_in_folder_windows(target: &Path) -> Result<(), String> {
                 ))
             }
         }
-    };
-
-    if should_uninit {
-        unsafe {
-            CoUninitialize();
-        }
     }
-
-    result
 }
 
 #[tauri::command]
@@ -660,6 +753,40 @@ mod tests {
         assert!(validate_write_path(&dir_md.to_string_lossy()).is_err());
 
         let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn validate_read_path_rejects_files_exceeding_max_size() {
+        let temp_dir = unique_temp_dir("max-size");
+        let big_md = temp_dir.join("oversized.md");
+        fs::File::create(&big_md)
+            .expect("create sparse test file")
+            .set_len(MAX_MARKDOWN_FILE_BYTES + 1)
+            .expect("set sparse file length");
+
+        let err = validate_read_path(&big_md.to_string_lossy(), &[])
+            .expect_err("file exceeding MAX_MARKDOWN_FILE_BYTES should be rejected");
+        assert!(err.contains("exceeds maximum allowed size"));
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn detects_disallowed_windows_ads_filename_chars() {
+        use std::ffi::OsStr;
+
+        assert!(has_disallowed_windows_filename_chars(OsStr::new(
+            "payload.exe:stream.md"
+        )));
+        assert!(has_disallowed_windows_filename_chars(OsStr::new(
+            "notes.md:$DATA"
+        )));
+        assert!(!has_disallowed_windows_filename_chars(OsStr::new(
+            "notes.md"
+        )));
+        assert!(!has_disallowed_windows_filename_chars(OsStr::new(
+            "README.MARKDOWN"
+        )));
     }
 
     #[cfg(unix)]
