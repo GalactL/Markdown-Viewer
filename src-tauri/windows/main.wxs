@@ -328,6 +328,7 @@
                 <![CDATA[
                   NOT REMOVE
                   AND INSTALLED_WEBVIEW2_VERSION
+                  AND EDGEUPDATE_PATH
                   AND (INSTALLED_WEBVIEW2_VERSION < MINIMUM_WEBVIEW2_VERSION)
                 ]]>
             </Custom>

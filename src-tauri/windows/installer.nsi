@@ -608,7 +608,11 @@ Function ${UNPREFIX}CreateRestrictedWebview2TempDir
   ${EndIf}
 
   IntOp $4 3 * ${NSIS_PTR_SIZE}
-  System::Call '*(i $4, p r2, i 0) p .r3'
+  ${If} ${NSIS_PTR_SIZE} = 8
+    System::Call '*(i $4, i 0, p r2, i 0, i 0) p .r3'
+  ${Else}
+    System::Call '*(i $4, p r2, i 0) p .r3'
+  ${EndIf}
   ${If} $3 = 0
     System::Call '$SYSDIR\kernel32.dll::LocalFree(p r2)'
     StrCpy $Webview2TempDir ""
@@ -650,7 +654,11 @@ Function ${UNPREFIX}CreateWebview2DataDir
   ${EndIf}
 
   IntOp $4 3 * ${NSIS_PTR_SIZE}
-  System::Call '*(i $4, p r2, i 0) p .r3'
+  ${If} ${NSIS_PTR_SIZE} = 8
+    System::Call '*(i $4, i 0, p r2, i 0, i 0) p .r3'
+  ${Else}
+    System::Call '*(i $4, p r2, i 0) p .r3'
+  ${EndIf}
   ${If} $3 = 0
     System::Call '$SYSDIR\kernel32.dll::LocalFree(p r2)'
     Push 0
@@ -839,8 +847,12 @@ Function VerifyWebview2Authenticode
         System::Call '$SYSDIR\crypt32.dll::CryptMsgGetParam(p r5, i 6, i 0, p r6, *i r7r7) i .r0'
         ${If} $0 != 0
           ; Extract Issuer (cbData, pbData) and SerialNumber (cbData, pbData) from CMSG_SIGNER_INFO.
-          ; First field dwVersion is DWORD (+4 pad on x64 before 8-byte aligned CERT_NAME_BLOB), so `p` matches both x86 and x64.
-          System::Call '*$6(p, i .r1, p .r2, i .r3, p .r8)'
+          ; NSIS System::Call packs lowercase i/p with no automatic alignment padding, so branch on pointer size.
+          ${If} ${NSIS_PTR_SIZE} = 8
+            System::Call '*$6(i, i, i .r1, i, p .r2, i .r3, i, p .r8)'
+          ${Else}
+            System::Call '*$6(i, i .r1, p .r2, i .r3, p .r8)'
+          ${EndIf}
           ${If} $1 > 0
           ${AndIf} $2 != 0
           ${AndIf} $3 > 0
@@ -849,7 +861,11 @@ Function VerifyWebview2Authenticode
             System::Alloc 208
             Pop $9
             ${If} $9 != 0
-              System::Call '*$9(p 0, i r3, p r8, p 0, i 0, p 0, i r1, p r2)'
+              ${If} ${NSIS_PTR_SIZE} = 8
+                System::Call '*$9(i 0, i 0, i r3, i 0, p r8, p 0, i 0, i 0, p 0, i r1, i 0, p r2)'
+              ${Else}
+                System::Call '*$9(i 0, i r3, p r8, p 0, i 0, p 0, i r1, p r2)'
+              ${EndIf}
               ; Locate the actual leaf signer certificate in the embedded store by Issuer + SerialNumber
               ; X509_ASN_ENCODING | PKCS_7_ASN_ENCODING = 0x00010001, CERT_FIND_SUBJECT_CERT = 0x000B0000
               System::Call '$SYSDIR\crypt32.dll::CertFindCertificateInStore(p r4, i 0x00010001, i 0, i 0x000B0000, p r9, p 0) p .R0'

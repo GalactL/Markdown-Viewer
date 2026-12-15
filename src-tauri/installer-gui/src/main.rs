@@ -1739,23 +1739,37 @@ fn main() {
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let dir = env::temp_dir().join(format!("mv-installer-wv2-{}-{}", process::id(), nanos));
-        let _ = fs::create_dir_all(&dir);
+        if fs::create_dir(&dir).is_err() {
+            write_response(
+                &cfg.response_file,
+                "fallback",
+                "",
+                "",
+                "",
+                false,
+                false,
+                false,
+            );
+            process::exit(42);
+        }
         (dir.clone(), Some(dir))
     };
     let mut web_context = WebContext::new(Some(wv2_data_dir));
     let html = build_html(&cfg);
 
-    let mut webview = match WebViewBuilder::new_with_web_context(&mut web_context)
+    let build_result = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_html(html)
         .with_devtools(false)
         .with_ipc_handler(move |req| {
             let _ = ipc_proxy.send_event(UserEvent::Ipc(req.body().clone()));
         })
-        .build(&window)
-    {
+        .build(&window);
+
+    let mut web_context = Some(web_context);
+    let mut webview = match build_result {
         Ok(wv) => Some(wv),
         Err(_) => {
-            drop(web_context);
+            web_context.take();
             if let Some(ref dir) = owned_wv2_data_dir {
                 let _ = fs::remove_dir_all(dir);
             }
@@ -1786,6 +1800,7 @@ fn main() {
         match event {
             Event::LoopDestroyed => {
                 webview.take();
+                web_context.take();
                 if let Some(ref dir) = owned_wv2_data_dir {
                     let _ = fs::remove_dir_all(dir);
                 }
