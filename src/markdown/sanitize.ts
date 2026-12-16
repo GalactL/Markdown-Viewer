@@ -171,6 +171,6 @@ export const sanitizeSchema: SanitizeSchema = {
   protocols: {
     ...defaultSchema.protocols,
     href: ["http", "https", "mailto"],
-    src: ["http", "https", "asset", "tauri"],
+    src: ["http", "https"],
   },
 };

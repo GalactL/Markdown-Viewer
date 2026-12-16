@@ -39,7 +39,7 @@ const CALLOUT_LABELS: Record<string, string> = {
 };
 
 const CALLOUT_REGEX = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\r?\n|$)/i;
-const EXTERNAL_OR_SPECIAL_SCHEME = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i;
+const EXPLICIT_URI_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
 function getTextContent(node: HastNode): string {
   if (node.type === "text") {
@@ -249,14 +249,33 @@ function rehypeHeadingIds() {
   };
 }
 
+function isAllowedRemoteImageUrl(src: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(src);
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return false;
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+  if (
+    host === "asset.localhost" ||
+    host === "tauri.localhost" ||
+    host.endsWith(".asset.localhost") ||
+    host.endsWith(".tauri.localhost")
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
 function createRehypeLocalImagesPlugin(options?: RenderOptions) {
   return () => (tree: HastNode) => {
-    if (!options?.baseDir || !options.resolveLocalImage) {
-      return;
-    }
-
-    const { baseDir, resolveLocalImage } = options;
-
     visitElements(tree, (el) => {
       if (el.tagName !== "img" || !el.properties) {
         return;
@@ -268,7 +287,19 @@ function createRehypeLocalImagesPlugin(options?: RenderOptions) {
       }
 
       const trimmed = rawSrc.trim();
-      if (!trimmed || EXTERNAL_OR_SPECIAL_SCHEME.test(trimmed)) {
+      if (!trimmed) {
+        return;
+      }
+
+      if (trimmed.startsWith("//")) {
+        delete el.properties.src;
+        return;
+      }
+
+      if (EXPLICIT_URI_SCHEME.test(trimmed)) {
+        if (!isAllowedRemoteImageUrl(trimmed)) {
+          delete el.properties.src;
+        }
         return;
       }
 
@@ -277,7 +308,9 @@ function createRehypeLocalImagesPlugin(options?: RenderOptions) {
         return;
       }
 
-      el.properties.src = resolveLocalImage(trimmed, baseDir);
+      if (options?.baseDir && options.resolveLocalImage) {
+        el.properties.src = options.resolveLocalImage(trimmed, options.baseDir);
+      }
     });
   };
 }
@@ -294,7 +327,6 @@ export async function renderMarkdown(
     .use(remarkGfm)
     .use(remarkMath)
     .use(remarkRehype, { allowDangerousHtml: true })
-    .use(createRehypeLocalImagesPlugin(options))
     .use(rehypeGitHubCallouts)
     .use(rehypeHeadingIds)
     .use(
@@ -305,6 +337,7 @@ export async function renderMarkdown(
     .use(rehypeKatex)
     .use(rehypeHighlight, { detect: false })
     .use(rehypeSanitize, sanitizeSchema)
+    .use(createRehypeLocalImagesPlugin(options))
     .use(rehypeStringify);
 
   const file = await processor.process(source);

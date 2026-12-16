@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
@@ -30,6 +30,7 @@ struct CliArgs {
     response_file: Option<PathBuf>,
     progress_file: Option<PathBuf>,
     parent_pid: Option<u32>,
+    webview_data_dir: Option<PathBuf>,
 }
 
 impl Default for CliArgs {
@@ -44,6 +45,7 @@ impl Default for CliArgs {
             response_file: None,
             progress_file: None,
             parent_pid: None,
+            webview_data_dir: None,
         }
     }
 }
@@ -104,6 +106,13 @@ fn parse_args() -> CliArgs {
                         if pid > 0 {
                             cfg.parent_pid = Some(pid);
                         }
+                    }
+                }
+            }
+            "--webview-data-dir" => {
+                if let Some(v) = args.next() {
+                    if !v.is_empty() {
+                        cfg.webview_data_dir = Some(PathBuf::from(v));
                     }
                 }
             }
@@ -1720,24 +1729,60 @@ fn main() {
 
     apply_dark_titlebar(&window);
 
-    // Keep WebView2 user-data in %TEMP%\mv-installer-wv2 rather than the
-    // ACL-restricted NSIS temp dir so elevated WebView2 AppContainer/LPAC
-    // child processes never hit ACCESS_DENIED.
-    let wv2_data_dir = env::temp_dir().join("mv-installer-wv2");
+    // Use caller-provided ACL-protected WebView2 user-data directory when launched
+    // from NSIS; otherwise create a unique per-run temp directory and remove it on exit.
+    let (wv2_data_dir, owned_wv2_data_dir) = if let Some(dir) = cfg.webview_data_dir.clone() {
+        (dir, None)
+    } else {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = env::temp_dir().join(format!("mv-installer-wv2-{}-{}", process::id(), nanos));
+        if fs::create_dir(&dir).is_err() {
+            write_response(
+                &cfg.response_file,
+                "fallback",
+                "",
+                "",
+                "",
+                false,
+                false,
+                false,
+            );
+            process::exit(42);
+        }
+        (dir.clone(), Some(dir))
+    };
     let mut web_context = WebContext::new(Some(wv2_data_dir));
     let html = build_html(&cfg);
 
-    let webview = match WebViewBuilder::new_with_web_context(&mut web_context)
+    let build_result = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_html(html)
         .with_devtools(false)
         .with_ipc_handler(move |req| {
             let _ = ipc_proxy.send_event(UserEvent::Ipc(req.body().clone()));
         })
-        .build(&window)
-    {
-        Ok(wv) => wv,
+        .build(&window);
+
+    let mut web_context = Some(web_context);
+    let mut webview = match build_result {
+        Ok(wv) => Some(wv),
         Err(_) => {
-            write_response(&cfg.response_file, "fallback", "", "", "", false, false, false);
+            web_context.take();
+            if let Some(ref dir) = owned_wv2_data_dir {
+                let _ = fs::remove_dir_all(dir);
+            }
+            write_response(
+                &cfg.response_file,
+                "fallback",
+                "",
+                "",
+                "",
+                false,
+                false,
+                false,
+            );
             process::exit(42);
         }
     };
@@ -1753,6 +1798,13 @@ fn main() {
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
+            Event::LoopDestroyed => {
+                webview.take();
+                web_context.take();
+                if let Some(ref dir) = owned_wv2_data_dir {
+                    let _ = fs::remove_dir_all(dir);
+                }
+            }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
@@ -1766,10 +1818,12 @@ fn main() {
             }
             Event::UserEvent(UserEvent::Progress(pct, stage_key)) => {
                 if let Ok(stage_json) = serde_json::to_string(&stage_key) {
-                    let _ = webview.evaluate_script(&format!(
-                        "window.__setProgress({}, {});",
-                        pct, stage_json
-                    ));
+                    if let Some(ref wv) = webview {
+                        let _ = wv.evaluate_script(&format!(
+                            "window.__setProgress({}, {});",
+                            pct, stage_json
+                        ));
+                    }
                 }
             }
             Event::UserEvent(UserEvent::ProgressDone) => {
@@ -1802,10 +1856,12 @@ fn main() {
                                         .to_string();
                                 }
                                 if let Ok(js_str) = serde_json::to_string(&s) {
-                                    let _ = webview.evaluate_script(&format!(
-                                        "window.__setPickedDir({});",
-                                        js_str
-                                    ));
+                                    if let Some(ref wv) = webview {
+                                        let _ = wv.evaluate_script(&format!(
+                                            "window.__setPickedDir({});",
+                                            js_str
+                                        ));
+                                    }
                                 }
                             }
                         }
@@ -1834,7 +1890,9 @@ fn main() {
                             );
                             if let Some(progress_path) = progress_file.clone() {
                                 in_progress = true;
-                                let _ = webview.evaluate_script("window.__enterProgressMode();");
+                                if let Some(ref wv) = webview {
+                                    let _ = wv.evaluate_script("window.__enterProgressMode();");
+                                }
                                 let proxy = progress_proxy.clone();
                                 thread::spawn(move || {
                                     let mut last_content = String::new();
