@@ -138,13 +138,9 @@ jobs:
           releaseBody: |
             ## What's New in ${{ github.ref_name }}
 
-            - **Responsive Outline**: Auto-collapses the Outline sidebar below `768px` so Markdown text is never hidden underneath; manual reopen still opens it as an overlay.
-            - **Tab Drag Reordering**: Switched to Pointer Events (`5px` threshold + `500ms` arrow-hover scroll) so dragging tabs works reliably in Tauri WebView2.
-            - **UI Copy (FR & EN)**: Refined wording (`Lecture` / `Éditeur` / `Split`, `Reader` / `Visual` / `Split`, `Ouvrir le dossier`, `Code inline`, `Checklist`, `Actualisation auto`, clearer settings descriptions).
-            - **Startup & Tabs**: Opened `.md` files automatically become the active tab on startup even with `restoreTabs` enabled; new **Close all tabs / Fermer tous les onglets** context-menu action with save/discard confirmation; scrollable TabBar with left/right arrows, auto-scroll to new rightmost tabs, and drag-and-drop tab reordering (with 0.5s hover-to-scroll on arrows).
-            - **Workspace**: Resizable left Outline sidebar (`160px`–`520px`, persisted in `localStorage`).
-            - **Windows Installers**: Dark-themed 2-page NSIS installer & dark uninstaller, minimal WiX MSI (`WixUI_Minimal`), verified 100% silent install/uninstall (`/S`, `/qn`), and CLI flags documented in `README.md`.
-            - **Security & Base**: General installer and runtime security improvements, verified installer downloads, and `SHA256SUMS.txt` checksums published on release.
+            - **Linux Rendering Stability**: Improved default WebKitGTK rendering configuration on Linux to avoid window striping glitches (can still be overridden via environment variables).
+            - **Linux ARM64 Packages**: Native `arm64` `.deb` and `.AppImage` builds included alongside `x64`.
+            - **Security & Reliability**: General desktop app, installer, and build-pipeline security and reliability improvements, plus `SHA256SUMS.txt` checksums published on release.
 
             Download the installer for your platform below:
             - **Windows**: `*-setup.exe` (NSIS one-click installer) or `*.msi`
